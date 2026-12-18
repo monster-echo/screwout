@@ -1,29 +1,24 @@
 import { native, sys } from 'cc';
+import { HapticsKit, HapticStyle, RewardedAdService } from '../shared';
 import { DataManager } from './DataManager';
 import { getActiveAdMobUnits, isAdMobTestMode } from './AdMobConfig';
 
 export type RewardedPlacement =
     | 'unlock_box'
     | 'revive'
-    | 'skill_refill';
+    | 'skill_refill'
+    | 'paint_double_reward';
 
 export type AdMobCallbackEvent =
     | 'sdk_ready'
     | 'rewarded_loaded'
     | 'rewarded_complete'
     | 'rewarded_dismissed'
-    | 'rewarded_failed'
-    | 'interstitial_shown'
-    | 'interstitial_dismissed'
-    | 'interstitial_failed';
+    | 'rewarded_failed';
 
 /**
- * Google AdMob (GMA SDK + UMP Consent + iOS ATT) Monetization Manager
- * for Apple App Store (iOS) and Google Play (Android).
- *
- * Native bridges:
- * - Android: native/android/admob/AdMobBridge.java  (com/screwout/ads/AdMobBridge)
- * - iOS:     native/ios/admob/AdMobBridge.mm        (AdMobBridge)
+ * Rewarded-Video-Only Monetization Manager (AdMob + UMP + iOS ATT + Mini-Games + Haptics).
+ * Zero IAP, zero interstitials, zero banners per workspace monetization policy.
  */
 export class MonetizationManager {
     private static _ins: MonetizationManager | null = null;
@@ -41,15 +36,14 @@ export class MonetizationManager {
     private static readonly IOS_BRIDGE = 'AdMobBridge';
 
     private _initialized = false;
-    private _lastInterstitialMs = 0;
-    private readonly _interstitialCooldownMs = 60_000;
     private _toastCallback: ((msg: string) => void) | null = null;
-    private _pendingRewardCb: (() => void) | null = null;
-    private _pendingPlacement: RewardedPlacement | null = null;
 
     constructor() {
-        // Unified native -> JS callback invoked by Android AdMobBridge.java & iOS AdMobBridge.mm
-        (globalThis as any).__SCREW_OUT_ADMOB_CB__ = (event: AdMobCallbackEvent, detail = '') => {
+        // Forward native -> JS AdMob bridge events to RewardedAdService
+        (globalThis as Record<string, unknown>).__SCREW_OUT_ADMOB_CB__ = (
+            event: AdMobCallbackEvent,
+            detail = '',
+        ) => {
             this.handleNativeAdEvent(event, detail);
         };
     }
@@ -59,8 +53,7 @@ export class MonetizationManager {
     }
 
     /**
-     * Initialize Google AdMob SDK + UMP GDPR/CCPA Consent + iOS ATT.
-     * Preloads Rewarded & Interstitial ads automatically on native platforms.
+     * Initialize RewardedAdService, HapticsKit, and native AdMob SDK + UMP Consent + iOS ATT.
      */
     public initAdMob(): void {
         if (this._initialized) return;
@@ -68,6 +61,21 @@ export class MonetizationManager {
 
         const units = getActiveAdMobUnits();
         this.trackEvent('admob_init', { testMode: isAdMobTestMode() });
+
+        RewardedAdService.init({
+            iosAdUnitId: units.rewarded,
+            androidAdUnitId: units.rewarded,
+            androidBridgeClass: MonetizationManager.ANDROID_BRIDGE,
+            iosBridgeClass: MonetizationManager.IOS_BRIDGE,
+            webMockGrantReward: true,
+        });
+
+        HapticsKit.init({
+            storagePrefix: 'screwout',
+            iosBridgeClass: MonetizationManager.IOS_BRIDGE,
+            androidBridgeClass: MonetizationManager.ANDROID_BRIDGE,
+        });
+        HapticsKit.setEnabled(DataManager.ins.vibrateEnabled);
 
         if (!sys.isNative) return;
         try {
@@ -77,16 +85,16 @@ export class MonetizationManager {
                     'init',
                     '(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V',
                     units.rewarded,
-                    units.interstitial,
-                    units.banner,
+                    '',
+                    '',
                 );
             } else if (sys.os === sys.OS.IOS) {
                 native.reflection.callStaticMethod(
                     MonetizationManager.IOS_BRIDGE,
                     'initWithRewarded:interstitial:banner:',
                     units.rewarded,
-                    units.interstitial,
-                    units.banner,
+                    '',
+                    '',
                 );
             }
         } catch (err) {
@@ -108,7 +116,10 @@ export class MonetizationManager {
                     native.reflection.callStaticMethod(MonetizationManager.ANDROID_BRIDGE, 'showPrivacyOptions', '()V');
                     return;
                 } else if (sys.os === sys.OS.IOS) {
-                    native.reflection.callStaticMethod(MonetizationManager.IOS_BRIDGE, 'showPrivacyOptions');
+                    (native.reflection.callStaticMethod as (...args: unknown[]) => unknown)(
+                        MonetizationManager.IOS_BRIDGE,
+                        'showPrivacyOptions',
+                    );
                     return;
                 }
             } catch {
@@ -126,21 +137,10 @@ export class MonetizationManager {
         }
     }
 
-    public triggerHaptic(style: 'light' | 'medium' = 'light'): void {
+    public triggerHaptic(style: HapticStyle = 'light'): void {
         if (!DataManager.ins.vibrateEnabled) return;
-        if (sys.isNative) {
-            try {
-                if (sys.os === sys.OS.ANDROID) {
-                    native.reflection.callStaticMethod(MonetizationManager.ANDROID_BRIDGE, 'vibrate', '(Ljava/lang/String;)V', style);
-                } else if (sys.os === sys.OS.IOS) {
-                    native.reflection.callStaticMethod(MonetizationManager.IOS_BRIDGE, 'vibrate:', style);
-                }
-            } catch {
-                // Ignore if native bridge not linked
-            }
-        } else if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-            navigator.vibrate(style === 'medium' ? 18 : 10);
-        }
+        HapticsKit.setEnabled(true);
+        HapticsKit.impact(style);
     }
 
     public trackEvent(eventName: string, params: Record<string, string | number | boolean> = {}): void {
@@ -153,119 +153,55 @@ export class MonetizationManager {
         }));
     }
 
-    /** Show Google AdMob Rewarded Video Ad. Grants reward ONLY upon completion. */
-    public showRewardedAd(placement: RewardedPlacement, onRewarded: () => void): void {
+    /** Show Rewarded Video Ad via RewardedAdService. Grants reward ONLY upon completion. */
+    public showRewardedAd(
+        placement: RewardedPlacement,
+        onRewarded: () => void,
+        onFailed?: () => void,
+    ): void {
+        this.initAdMob();
         this.trackEvent('ad_rewarded_request', { placement });
-        if (sys.isNative) {
-            try {
-                this._pendingRewardCb = onRewarded;
-                this._pendingPlacement = placement;
-                if (sys.os === sys.OS.ANDROID) {
-                    native.reflection.callStaticMethod(
-                        MonetizationManager.ANDROID_BRIDGE,
-                        'showRewarded',
-                        '(Ljava/lang/String;)V',
-                        placement,
-                    );
-                    return;
-                } else if (sys.os === sys.OS.IOS) {
-                    native.reflection.callStaticMethod(
-                        MonetizationManager.IOS_BRIDGE,
-                        'showRewarded:',
-                        placement,
-                    );
-                    return;
+
+        void RewardedAdService.show(placement).then((res) => {
+            if (res.rewarded) {
+                this.trackEvent('ad_rewarded_complete', {
+                    placement,
+                    mode: sys.isNative ? 'admob_native' : 'web_mock',
+                });
+                if (!sys.isNative) {
+                    this._toastCallback?.('Ad completed! Reward granted.');
                 }
-            } catch {
-                this._pendingRewardCb = null;
-                this._pendingPlacement = null;
+                onRewarded();
+                return;
             }
-            // Fallback when running native debug build without AdMobBridge linked
-            this.trackEvent('ad_rewarded_complete', { placement, mode: 'native_stub' });
-            onRewarded();
-            return;
-        }
-        // Web preview mock: immediate reward with clean toast
-        this._toastCallback?.('Ad completed! Reward granted.');
-        this.trackEvent('ad_rewarded_complete', { placement, mode: 'web_mock' });
-        onRewarded();
-    }
 
-    /** Show Google AdMob Interstitial Ad on natural breaks from Level 3+ with 60s cooldown. */
-    public maybeShowInterstitial(reason: 'level_win' | 'level_retry'): void {
-        if (DataManager.ins.level < 3) return;
-        const now = Date.now();
-        if (now - this._lastInterstitialMs < this._interstitialCooldownMs) return;
-        this._lastInterstitialMs = now;
-        this.trackEvent('ad_interstitial_request', { reason });
-        if (sys.isNative) {
-            try {
-                if (sys.os === sys.OS.ANDROID) {
-                    native.reflection.callStaticMethod(
-                        MonetizationManager.ANDROID_BRIDGE,
-                        'showInterstitial',
-                        '(Ljava/lang/String;)V',
-                        reason,
-                    );
-                } else if (sys.os === sys.OS.IOS) {
-                    native.reflection.callStaticMethod(
-                        MonetizationManager.IOS_BRIDGE,
-                        'showInterstitial:',
-                        reason,
-                    );
-                }
-            } catch {
-                // Ignore if native bridge not linked
-            }
-        }
-    }
+            this.trackEvent('admob_rewarded_failed', {
+                placement,
+                reason: res.reason || 'unavailable',
+            });
 
-    /** Optional Anchored Adaptive Banner controls (bottom of screen). */
-    public showBanner(): void {
-        if (!sys.isNative) return;
-        try {
-            if (sys.os === sys.OS.ANDROID) {
-                native.reflection.callStaticMethod(MonetizationManager.ANDROID_BRIDGE, 'showBanner', '()V');
-            } else if (sys.os === sys.OS.IOS) {
-                native.reflection.callStaticMethod(MonetizationManager.IOS_BRIDGE, 'showBanner');
+            if (res.reason === 'dismissed') {
+                this._toastCallback?.('Watch the full ad to claim your reward.');
+            } else if (res.reason !== 'busy') {
+                this._toastCallback?.('Ad is loading, please try again shortly.');
             }
-        } catch {
-            // Ignore if native bridge not linked
-        }
-    }
-
-    public hideBanner(): void {
-        if (!sys.isNative) return;
-        try {
-            if (sys.os === sys.OS.ANDROID) {
-                native.reflection.callStaticMethod(MonetizationManager.ANDROID_BRIDGE, 'hideBanner', '()V');
-            } else if (sys.os === sys.OS.IOS) {
-                native.reflection.callStaticMethod(MonetizationManager.IOS_BRIDGE, 'hideBanner');
-            }
-        } catch {
-            // Ignore if native bridge not linked
-        }
+            onFailed?.();
+        }).catch(() => {
+            onFailed?.();
+        });
     }
 
     private handleNativeAdEvent(event: AdMobCallbackEvent, detail: string): void {
         this.trackEvent(`admob_${event}`, { detail });
+        const g = globalThis as Record<string, unknown>;
+        const cb = g.__northendOnRewardedAdResult as ((rewarded: boolean, reason?: string) => void) | undefined;
+
         if (event === 'rewarded_complete') {
-            const cb = this._pendingRewardCb;
-            const placement = this._pendingPlacement || detail;
-            this._pendingRewardCb = null;
-            this._pendingPlacement = null;
-            this.trackEvent('ad_rewarded_complete', { placement, mode: 'admob_native' });
-            if (cb) cb();
+            cb?.(true, 'completed');
         } else if (event === 'rewarded_dismissed') {
-            if (this._pendingRewardCb) {
-                this._pendingRewardCb = null;
-                this._pendingPlacement = null;
-                this._toastCallback?.('Watch the full ad to claim your reward.');
-            }
+            cb?.(false, 'dismissed');
         } else if (event === 'rewarded_failed') {
-            this._pendingRewardCb = null;
-            this._pendingPlacement = null;
-            this._toastCallback?.('Ad is loading, please try again shortly.');
+            cb?.(false, 'unavailable');
         }
     }
 }

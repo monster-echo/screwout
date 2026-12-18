@@ -1,13 +1,14 @@
 import { DataManager } from '../core/DataManager';
+import {
+    getSequentialGalleryState,
+    getVerticalFillRatio as pureVerticalFillRatio,
+    isArtworkComplete,
+    PixelArtDef,
+    SequentialGalleryState,
+} from '../core/PixelGalleryLogic';
 import { HDArtManifestItem, ResManager } from '../core/ResManager';
 
-export interface PixelArtDef {
-    id: string;
-    title: string;
-    gridSize: number;
-    total: number;
-    cells: [number, number, number][]; // [col, row, colorId] sorted top-to-bottom
-}
+export type { PixelArtDef, SequentialGalleryState };
 
 const FALLBACK_ARTS: PixelArtDef[] = [
     { id: 'lucky_cat', title: 'Lucky Cat', gridSize: 28, total: 1, cells: [[14, 14, 1]] },
@@ -41,19 +42,18 @@ export class PixelGalleryService {
     public static isCompleted(artId: string): boolean {
         const art = this.getAllArts().find((a) => a.id === artId);
         if (!art) return false;
-        return this.getFilledCount(artId) >= art.cells.length;
+        return isArtworkComplete(art, this.getFilledCount(artId));
     }
 
     public static getCompletedTotal(): number {
         return this.getAllArts().filter((a) => this.isCompleted(a.id)).length;
     }
 
-    /** Compute the vertical fill fraction (0..1) corresponding to `filledCount` cells */
+    public static getSequentialState(): SequentialGalleryState {
+        return getSequentialGalleryState(this.getAllArts(), DataManager.ins.gallery.filledCounts);
+    }
+
     public static getVerticalFillRatio(art: PixelArtDef, filledCount: number): number {
-        if (filledCount <= 0 || art.cells.length === 0) return 0;
-        if (filledCount >= art.cells.length) return 1;
-        const lastCell = art.cells[Math.min(art.cells.length - 1, filledCount - 1)];
-        const row = lastCell[1];
-        return Math.max(0.02, Math.min(1, (row + 1) / art.gridSize));
+        return pureVerticalFillRatio(art, filledCount);
     }
 }

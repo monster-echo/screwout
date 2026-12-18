@@ -6,10 +6,9 @@
             interstitial:(NSString *)interstitialId
                   banner:(NSString *)bannerId;
 + (void)showRewarded:(NSString *)placement;
-+ (void)showInterstitial:(NSString *)reason;
-+ (void)showBanner;
-+ (void)hideBanner;
++ (void)showRewardedAd:(NSString *)placement;
 + (void)showPrivacyOptions;
 + (void)vibrate:(NSString *)style;
++ (void)impact:(NSString *)style;
 
 @end

@@ -1,30 +1,29 @@
 import { sys } from 'cc';
+import { AudioKit, HapticsKit, StorageKit, StorageSchema } from '../shared';
 import { GameStatus, SkillType, ThemeId, TOTAL_LEVELS } from './GameTypes';
+import {
+    claimLevelMilestoneState,
+    claimPaintCompletionRewardState,
+    claimPaintDoubleRewardState,
+    createDefaultSavePayload,
+    GalleryProgress,
+    migrateSaveData,
+    SavePayloadV2,
+    SkillInventory,
+    SkillKey,
+} from './PixelGalleryLogic';
 
-export interface SkillInventory {
-    slot: number;
-    clear: number;
-    melt: number;
-}
+export type { SkillInventory, GalleryProgress, SkillKey };
 
-export interface GalleryProgress {
-    activeArtId: string;
-    filledCounts: Record<string, number>;
-    claimedRewards: string[];
-}
+const STORAGE_KEY_V2 = 'screw_out_save_v2';
+const LEGACY_KEY_V1 = 'screw_out_clean_v1';
 
-interface SavePayload {
-    level: number;
-    maxLevel: number;
-    bolts: number;
-    sound: boolean;
-    vibrate: boolean;
-    skillCounts: SkillInventory;
-    gallery: GalleryProgress;
-    activeTheme: ThemeId;
-}
-
-const STORAGE_KEY = 'screw_out_clean_v1';
+const SAVE_SCHEMA: StorageSchema<SavePayloadV2> = {
+    key: STORAGE_KEY_V2,
+    version: 2,
+    createDefault: createDefaultSavePayload,
+    migrate: (oldData) => migrateSaveData(oldData, TOTAL_LEVELS),
+};
 
 export class DataManager {
     private static _ins: DataManager | null = null;
@@ -38,11 +37,10 @@ export class DataManager {
 
     public level = 1;
     public maxLevel = 1;
-    public bolts = 15;          // Earned by clearing levels to build 3D screw pixel artworks
-    public soundEnabled = true;
-    public vibrateEnabled = true;
+    public bolts = 15;
+    private _soundEnabled = true;
+    private _vibrateEnabled = true;
 
-    // 1 free starter charge of each booster; when 0, players watch a Rewarded Ad to use
     public skillCounts: SkillInventory = {
         slot: 1,
         clear: 1,
@@ -53,10 +51,11 @@ export class DataManager {
         activeArtId: 'lucky_cat',
         filledCounts: {},
         claimedRewards: [],
+        doubleClaimedRewards: [],
     };
 
-    // Single unified Sweet Candy skin
     public activeTheme: ThemeId = 'dessert';
+    public claimedLevelMilestones: number[] = [];
 
     // Runtime state (reset per level)
     public status: GameStatus = GameStatus.MENU;
@@ -65,56 +64,92 @@ export class DataManager {
     public levelProgress = 0;
     public lastWinBolts = 15;
 
+    public get soundEnabled(): boolean {
+        return this._soundEnabled;
+    }
+
+    public set soundEnabled(value: boolean) {
+        this._soundEnabled = Boolean(value);
+        AudioKit.setSfxMuted(!this._soundEnabled);
+    }
+
+    public get vibrateEnabled(): boolean {
+        return this._vibrateEnabled;
+    }
+
+    public set vibrateEnabled(value: boolean) {
+        this._vibrateEnabled = Boolean(value);
+        HapticsKit.setEnabled(this._vibrateEnabled);
+    }
+
     public load(): void {
         try {
-            const raw = sys.localStorage.getItem(STORAGE_KEY);
-            if (!raw) return;
-            const parsed = JSON.parse(raw) as Partial<SavePayload>;
-            if (typeof parsed.level === 'number' && parsed.level >= 1) {
-                this.level = Math.min(TOTAL_LEVELS, Math.max(1, Math.floor(parsed.level)));
+            const hasV2 = Boolean(sys.localStorage.getItem(STORAGE_KEY_V2));
+            if (!hasV2) {
+                const rawV1 = sys.localStorage.getItem(LEGACY_KEY_V1);
+                if (rawV1) {
+                    const migrated = migrateSaveData(rawV1, TOTAL_LEVELS);
+                    StorageKit.save(SAVE_SCHEMA, migrated);
+                }
             }
-            if (typeof parsed.maxLevel === 'number' && parsed.maxLevel >= 1) {
-                this.maxLevel = Math.min(TOTAL_LEVELS, Math.max(this.level, Math.floor(parsed.maxLevel)));
-            }
-            if (typeof parsed.bolts === 'number') this.bolts = Math.max(0, Math.floor(parsed.bolts));
-            if (typeof parsed.sound === 'boolean') this.soundEnabled = parsed.sound;
-            if (typeof parsed.vibrate === 'boolean') this.vibrateEnabled = parsed.vibrate;
-            if (parsed.skillCounts) {
-                this.skillCounts = {
-                    slot: Math.max(0, Math.floor(parsed.skillCounts.slot ?? 1)),
-                    clear: Math.max(0, Math.floor(parsed.skillCounts.clear ?? 1)),
-                    melt: Math.max(0, Math.floor(parsed.skillCounts.melt ?? 1)),
-                };
-            }
-            if (parsed.gallery && typeof parsed.gallery === 'object') {
-                this.gallery = {
-                    activeArtId: parsed.gallery.activeArtId || 'lucky_cat',
-                    filledCounts: parsed.gallery.filledCounts || {},
-                    claimedRewards: Array.isArray(parsed.gallery.claimedRewards) ? parsed.gallery.claimedRewards : [],
-                };
-            }
-            this.activeTheme = 'dessert';
         } catch {
-            // Ignore malformed storage
+            // Ignore storage probe errors
         }
+
+        const data = migrateSaveData(StorageKit.load(SAVE_SCHEMA), TOTAL_LEVELS);
+        this.level = data.level;
+        this.maxLevel = data.maxLevel;
+        this.bolts = data.bolts;
+        this._soundEnabled = data.sound;
+        this._vibrateEnabled = data.vibrate;
+        this.skillCounts = { ...data.skillCounts };
+        this.gallery = {
+            activeArtId: data.gallery.activeArtId,
+            filledCounts: { ...data.gallery.filledCounts },
+            claimedRewards: [...data.gallery.claimedRewards],
+            doubleClaimedRewards: [...data.gallery.doubleClaimedRewards],
+        };
+        this.activeTheme = data.activeTheme;
+        this.claimedLevelMilestones = [...data.claimedLevelMilestones];
+
+        AudioKit.setSfxMuted(!this._soundEnabled);
+        HapticsKit.setEnabled(this._vibrateEnabled);
     }
 
     public save(): void {
-        const payload: SavePayload = {
+        const payload: SavePayloadV2 = {
             level: this.level,
             maxLevel: this.maxLevel,
             bolts: this.bolts,
-            sound: this.soundEnabled,
-            vibrate: this.vibrateEnabled,
+            sound: this._soundEnabled,
+            vibrate: this._vibrateEnabled,
+            skillCounts: { ...this.skillCounts },
+            gallery: {
+                activeArtId: this.gallery.activeArtId,
+                filledCounts: { ...this.gallery.filledCounts },
+                claimedRewards: [...this.gallery.claimedRewards],
+                doubleClaimedRewards: [...this.gallery.doubleClaimedRewards],
+            },
+            activeTheme: this.activeTheme,
+            claimedLevelMilestones: [...this.claimedLevelMilestones],
+        };
+        StorageKit.save(SAVE_SCHEMA, payload);
+        AudioKit.setSfxMuted(!this._soundEnabled);
+        HapticsKit.setEnabled(this._vibrateEnabled);
+    }
+
+    private getMutableSaveState(): SavePayloadV2 {
+        return {
+            level: this.level,
+            maxLevel: this.maxLevel,
+            bolts: this.bolts,
+            sound: this._soundEnabled,
+            vibrate: this._vibrateEnabled,
             skillCounts: this.skillCounts,
             gallery: this.gallery,
             activeTheme: this.activeTheme,
+            claimedLevelMilestones: this.claimedLevelMilestones,
         };
-        try {
-            sys.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch {
-            // Ignore quota errors
-        }
     }
 
     public resetLevelRuntime(): void {
@@ -144,12 +179,47 @@ export class DataManager {
         return true;
     }
 
-    public recordWin(): { bolts: number } {
+    public claimPaintCompletionReward(
+        artId: string,
+        artIndex: number,
+    ): { granted: boolean; propKey: SkillKey | null } {
+        const res = claimPaintCompletionRewardState(this.getMutableSaveState(), artId, artIndex);
+        if (res.granted) {
+            this.save();
+        }
+        return res;
+    }
+
+    public claimPaintDoubleReward(
+        artId: string,
+        artIndex: number,
+    ): { granted: boolean; propKey: SkillKey | null } {
+        const res = claimPaintDoubleRewardState(this.getMutableSaveState(), artId, artIndex);
+        if (res.granted) {
+            this.save();
+        }
+        return res;
+    }
+
+    public hasClaimedPaintDoubleReward(artId: string): boolean {
+        return Boolean(artId) && this.gallery.doubleClaimedRewards.includes(artId);
+    }
+
+    public claimLevelMilestoneReward(level: number): { granted: boolean; propKey: 'clear' | 'melt' | null } {
+        const res = claimLevelMilestoneState(this.getMutableSaveState(), level);
+        if (res.granted) {
+            this.save();
+        }
+        return res;
+    }
+
+    public recordWin(levelNumber = this.level): { bolts: number; milestoneProp: 'clear' | 'melt' | null } {
         const bolts = 15;
         this.bolts += bolts;
         this.lastWinBolts = bolts;
+        const milestone = claimLevelMilestoneState(this.getMutableSaveState(), levelNumber);
         this.save();
-        return { bolts };
+        return { bolts, milestoneProp: milestone.propKey };
     }
 
     public getSkillKey(skill: SkillType): keyof SkillInventory | null {
@@ -173,11 +243,18 @@ export class DataManager {
     }
 
     public resetProgress(): void {
-        this.level = 1;
-        this.maxLevel = 1;
-        this.bolts = 15;
-        this.skillCounts = { slot: 1, clear: 1, melt: 1 };
-        this.gallery = { activeArtId: 'lucky_cat', filledCounts: {}, claimedRewards: [] };
+        const def = createDefaultSavePayload();
+        this.level = def.level;
+        this.maxLevel = def.maxLevel;
+        this.bolts = def.bolts;
+        this.skillCounts = { ...def.skillCounts };
+        this.gallery = {
+            activeArtId: def.gallery.activeArtId,
+            filledCounts: {},
+            claimedRewards: [],
+            doubleClaimedRewards: [],
+        };
+        this.claimedLevelMilestones = [];
         this.save();
     }
 }

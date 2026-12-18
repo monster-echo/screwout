@@ -11,6 +11,14 @@ android {
     buildToolsVersion PROP_BUILD_TOOLS_VERSION
     ndkPath PROP_NDK_PATH
     ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
+    ndkVersion PROP_NDK_VERSION
     namespace APPLICATION_ID
 
     compileOptions {
@@ -25,10 +33,16 @@ android {
         versionCode 1
         versionName "1.0.0"
 
-        externalNativeBuild {
+        packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    externalNativeBuild {
             cmake {
                 targets "cocos"
-                arguments "-DRES_DIR=${RES_PATH}", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE"
+                arguments "-DRES_DIR=${RES_PATH}", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
             }
             ndk { abiFilters PROP_APP_ABI.split(':') }
         }
@@ -43,6 +57,12 @@ android {
         jniLibs {
             // Vulkan validation layer
             // srcDir "${android.ndkDirectory}/sources/third_party/vulkan/src/build-android/jniLibs"
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
         }
     }
 
@@ -78,7 +98,13 @@ android {
                 signingConfig signingConfigs.release
             }
                         
-            externalNativeBuild {
+            packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    externalNativeBuild {
                 cmake {
                     // switch HIDE_SYMBOLS to OFF to skip compilation flag `-fvisibility=hidden`
                     arguments "-DHIDE_SYMBOLS=ON"

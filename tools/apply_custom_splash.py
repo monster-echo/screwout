@@ -153,7 +153,7 @@ def generate_launch_and_icon_assets():
     lw = int(PW * 0.84)
     lh = int(lw * logo_raw.height / logo_raw.width)
     logo_port = logo_raw.resize((lw, lh), Image.Resampling.LANCZOS)
-    port.alpha_composite(logo_port, ((PW - lw) // 2, int(PH * 0.19)))
+    port.alpha_composite(logo_port, ((PW - lw) // 2, int(PH * 0.22)))
     port_rgb = port.convert("RGB")
     port_rgb.save(os.path.join(LAUNCH_SRC_DIR, "LaunchScreenBackground.png"), optimize=True)
     port_rgb.save(os.path.join(LAUNCH_SRC_DIR, "LaunchScreenBackgroundPortrait.png"), optimize=True)

@@ -38,10 +38,18 @@ SIGNING_IDENTITY="${SIGNING_IDENTITY:-Apple Distribution: Zhenwei Ruan (2VA9TC6S
 ASC_KEY_PATH="${ASC_KEY_PATH:-/Users/echo/workspace/keys/AuthKey_3A864HP66K.p8}"
 ASC_KEY_ID="${ASC_KEY_ID:-3A864HP66K}"
 ASC_ISSUER="${ASC_ISSUER:-3c721bed-bf99-4f67-891f-5ae3b78bc7ac}"
-# Official Google test App ID; paste the production one before going live.
-ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~1755530130}"
+# Debug builds always use Google's official test App ID. Release builds use
+# the production app ID unless an explicit override is supplied.
+if [[ "$STAGE" == "debug" ]]; then
+	ADMOB_APP_ID="ca-app-pub-3940256099942544~1458002511"
+else
+	ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~1755530130}"
+fi
 PRIVACY="$ROOT/tools/ios/PrivacyInfo.xcprivacy"
 DEFAULT_ICON="$ROOT/store_assets/ios/AppIcon_1024x1024.png"
+if [[ ! -f "$DEFAULT_ICON" && -f "$ROOT/settings/app_icon_1024.png" ]]; then
+	DEFAULT_ICON="$ROOT/settings/app_icon_1024.png"
+fi
 ICON_SRC="${ICON_SRC:-$DEFAULT_ICON}"
 # Cocos 3.8.6 defaults to iOS 12.0; modern Xcode (26+) refuses anything
 # below 15.0.
@@ -169,10 +177,22 @@ src = open(p).read()
 anchor = 'include(${CC_PROJECT_DIR}/../common/CMakeLists.txt)'
 add = (anchor + "\n\n# AdMob bridge (added by tools/build_ios.sh)\n"
        "list(APPEND CC_PROJ_SOURCES\n"
-       "    ${CC_PROJECT_DIR}/AdMobBridge.mm\n)\n")
+       "    ${CC_PROJECT_DIR}/AdMobBridge.mm\n)\n"
+       "set_source_files_properties(${CC_PROJECT_DIR}/AdMobBridge.mm PROPERTIES COMPILE_FLAGS \"-fobjc-arc\")\n")
 open(p, 'w').write(src.replace(anchor, add, 1))
 PY
 	echo "CMakeLists: AdMob bridge source appended"
+elif ! grep -q "fobjc-arc" "$CML"; then
+	python3 - "$CML" <<'PY'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+anchor = "${CC_PROJECT_DIR}/AdMobBridge.mm\n)"
+add = anchor + "\nset_source_files_properties(${CC_PROJECT_DIR}/AdMobBridge.mm PROPERTIES COMPILE_FLAGS \"-fobjc-arc\")"
+if anchor in src:
+    open(p, 'w').write(src.replace(anchor, add, 1))
+PY
+	echo "CMakeLists: enabled -fobjc-arc on AdMobBridge.mm"
 fi
 if ! grep -q "AppTrackingTransparency" "$CML"; then
 	python3 - "$CML" <<'PY'
@@ -191,7 +211,7 @@ fi
 cp "$BRIDGE_SRC/AdMobBridge.mm" "$BRIDGE_SRC/AdMobBridge.h" "$TEMPLATE_IOS/"
 
 cocos_build
-python3 "$ROOT/tools/apply_custom_splash.py"
+python3 "$ROOT/../shared/build-tools/apply_brand_splash.py" "$ROOT"
 
 # Shared plist helpers.
 plist_set() {
@@ -213,6 +233,10 @@ if [[ -f "$TEMPLATE_IOS/Info.plist" ]]; then
 	plist_set "$TEMPLATE_IOS/Info.plist" GADApplicationIdentifier "$ADMOB_APP_ID"
 	plist_set "$TEMPLATE_IOS/Info.plist" NSUserTrackingUsageDescription "This identifier will be used to deliver personalized ads to you."
 	apply_portrait_fullscreen "$TEMPLATE_IOS/Info.plist"
+	/usr/libexec/PlistBuddy -c "Delete :UIRequiredDeviceCapabilities:accelerometer" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
+	/usr/libexec/PlistBuddy -c "Delete :UIRequiredDeviceCapabilities:opengles-1" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
+	/usr/libexec/PlistBuddy -c "Set :UIRequiredDeviceCapabilities:arm64 true" "$TEMPLATE_IOS/Info.plist" 2>/dev/null \
+		|| /usr/libexec/PlistBuddy -c "Add :UIRequiredDeviceCapabilities:arm64 bool true" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
 fi
 
 if [[ ! -d "$PROJ_DIR" ]]; then
@@ -391,27 +415,35 @@ rm -rf "$ICONSET" "$ROOT/.tmp/appicon-out"
 mkdir -p "$ICONSET/AppIcon.appiconset" "$ROOT/.tmp/appicon-out"
 python3 -m pip install --quiet --break-system-packages Pillow \
 		|| python3 -m pip install --quiet Pillow || true
-python3 - "$ICON_SRC" "$ICONSET/AppIcon.appiconset/icon_1024.png" <<'PY'
-import sys
+python3 - "$ICON_SRC" "$ICONSET/AppIcon.appiconset" <<'PY'
+import json, os, sys
 from PIL import Image
-src = Image.open(sys.argv[1]).convert('RGBA')
+src_path, out_dir = sys.argv[1:]
+src = Image.open(src_path).convert('RGBA')
 bg = Image.new('RGB', src.size, (255, 255, 255))
 bg.paste(src, mask=src.split()[3] if src.mode == 'RGBA' else None)
-bg.resize((1024, 1024), Image.LANCZOS).save(sys.argv[2], 'PNG')
+
+specs = [
+    ("iphone", "60x60", "2x", 120, "icon_120.png"),
+    ("iphone", "60x60", "3x", 180, "icon_180.png"),
+    ("ipad", "76x76", "1x", 76, "icon_76.png"),
+    ("ipad", "76x76", "2x", 152, "icon_152.png"),
+    ("ipad", "83.5x83.5", "2x", 167, "icon_167.png"),
+    ("ios-marketing", "1024x1024", "1x", 1024, "icon_1024.png"),
+]
+images = []
+for idiom, size_str, scale, px, fname in specs:
+    bg.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(out_dir, fname), 'PNG')
+    images.append({
+        "filename": fname,
+        "idiom": idiom,
+        "scale": scale,
+        "size": size_str,
+    })
+
+with open(os.path.join(out_dir, "Contents.json"), "w", encoding="utf-8") as f:
+    json.dump({"images": images, "info": {"author": "xcode", "version": 1}}, f, indent=2)
 PY
-cat > "$ICONSET/AppIcon.appiconset/Contents.json" <<'JSON'
-{
-  "images" : [
-    {
-      "filename" : "icon_1024.png",
-      "idiom" : "universal",
-      "platform" : "ios",
-      "size" : "1024x1024"
-    }
-  ],
-  "info" : { "author" : "xcode", "version" : 1 }
-}
-JSON
 cat > "$ICONSET/Contents.json" <<'JSON'
 { "info" : { "author" : "xcode", "version" : 1 } }
 JSON

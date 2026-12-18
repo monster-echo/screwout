@@ -2,17 +2,13 @@ package com.screwout.ads;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.util.DisplayMetrics;
 import android.util.Log;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
@@ -20,13 +16,9 @@ import com.cocos.lib.CocosHelper;
 import com.cocos.lib.CocosJavascriptJavaBridge;
 import com.google.android.gms.ads.AdError;
 import com.google.android.gms.ads.AdRequest;
-import com.google.android.gms.ads.AdSize;
-import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.FullScreenContentCallback;
 import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.MobileAds;
-import com.google.android.gms.ads.interstitial.InterstitialAd;
-import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 import com.google.android.gms.ads.rewarded.RewardedAd;
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
 import com.google.android.ump.ConsentInformation;
@@ -34,23 +26,18 @@ import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.UserMessagingPlatform;
 
 /**
- * Google AdMob (GMA SDK + UMP Consent) Native Bridge for Cocos Creator 3.8.6 (Android).
- * Copy to: build/android/proj/app/src/com/screwout/ads/AdMobBridge.java
+ * Google AdMob (Rewarded Video Only + UMP Consent + Haptics) Native Bridge
+ * for Cocos Creator 3.8.6 (Android).
  */
 public class AdMobBridge {
     private static final String TAG = "AdMobBridge";
 
     private static Activity sActivity;
     private static String sRewardedUnitId = "";
-    private static String sInterstitialUnitId = "";
-    private static String sBannerUnitId = "";
 
     private static boolean sMobileAdsInitialized = false;
     private static RewardedAd sRewardedAd = null;
     private static boolean sRewardedLoading = false;
-    private static InterstitialAd sInterstitialAd = null;
-    private static boolean sInterstitialLoading = false;
-    private static AdView sBannerView = null;
     private static ConsentInformation sConsentInfo = null;
 
     private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
@@ -61,15 +48,22 @@ public class AdMobBridge {
     }
 
     /** Invoked by TypeScript MonetizationManager.initAdMob(). */
-    public static void init(final String rewardedId, final String interstitialId, final String bannerId) {
-        sRewardedUnitId = rewardedId != null ? rewardedId : "";
-        sInterstitialUnitId = interstitialId != null ? interstitialId : "";
-        sBannerUnitId = bannerId != null ? bannerId : "";
+    public static void init(final String rewardedId, final String _unused1, final String _unused2) {
+        init(rewardedId);
+    }
 
+    public static void init(final String rewardedId) {
         final Activity act = getActivity();
         if (act == null) {
             Log.w(TAG, "init called before attachActivity");
             return;
+        }
+
+        boolean debugBuild = (act.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (debugBuild) {
+            sRewardedUnitId = "ca-app-pub-3940256099942544/5224354917";
+        } else {
+            sRewardedUnitId = rewardedId != null ? rewardedId : "";
         }
 
         act.runOnUiThread(() -> {
@@ -108,7 +102,6 @@ public class AdMobBridge {
             Log.i(TAG, "AdMob SDK initialized");
             notifyJs("sdk_ready", "android");
             preloadRewarded(act);
-            preloadInterstitial(act);
         });
     }
 
@@ -137,28 +130,9 @@ public class AdMobBridge {
         });
     }
 
-    private static void preloadInterstitial(Activity act) {
-        if (sInterstitialLoading || sInterstitialAd != null || sInterstitialUnitId.isEmpty()) return;
-        sInterstitialLoading = true;
-        AdRequest req = new AdRequest.Builder().build();
-        InterstitialAd.load(act, sInterstitialUnitId, req, new InterstitialAdLoadCallback() {
-            @Override
-            public void onAdLoaded(@NonNull InterstitialAd ad) {
-                sInterstitialLoading = false;
-                sInterstitialAd = ad;
-            }
-
-            @Override
-            public void onAdFailedToLoad(@NonNull LoadAdError err) {
-                sInterstitialLoading = false;
-                sInterstitialAd = null;
-                Log.w(TAG, "Interstitial failed to load: " + err.getMessage());
-                sMainHandler.postDelayed(() -> {
-                    Activity a = getActivity();
-                    if (a != null) preloadInterstitial(a);
-                }, 20_000);
-            }
-        });
+    /** Alias matching shared/cocos-kit RewardedAdService contract. */
+    public static void showRewardedAd(final String placement) {
+        showRewarded(placement);
     }
 
     public static void showRewarded(final String placement) {
@@ -200,71 +174,6 @@ public class AdMobBridge {
         });
     }
 
-    public static void showInterstitial(final String reason) {
-        final Activity act = getActivity();
-        if (act == null) return;
-        act.runOnUiThread(() -> {
-            if (sInterstitialAd == null) {
-                preloadInterstitial(act);
-                notifyJs("interstitial_failed", reason);
-                return;
-            }
-            final InterstitialAd ad = sInterstitialAd;
-            sInterstitialAd = null;
-            ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-                @Override
-                public void onAdShowedFullScreenContent() {
-                    notifyJs("interstitial_shown", reason);
-                }
-
-                @Override
-                public void onAdDismissedFullScreenContent() {
-                    notifyJs("interstitial_dismissed", reason);
-                    preloadInterstitial(act);
-                }
-
-                @Override
-                public void onAdFailedToShowFullScreenContent(@NonNull AdError adError) {
-                    notifyJs("interstitial_failed", reason);
-                    preloadInterstitial(act);
-                }
-            });
-            ad.show(act);
-        });
-    }
-
-    public static void showBanner() {
-        final Activity act = getActivity();
-        if (act == null || sBannerUnitId.isEmpty()) return;
-        act.runOnUiThread(() -> {
-            if (sBannerView == null) {
-                sBannerView = new AdView(act);
-                sBannerView.setAdUnitId(sBannerUnitId);
-                DisplayMetrics metrics = act.getResources().getDisplayMetrics();
-                int adWidth = (int) (metrics.widthPixels / metrics.density);
-                sBannerView.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(act, adWidth));
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-                );
-                act.addContentView(sBannerView, lp);
-                sBannerView.loadAd(new AdRequest.Builder().build());
-            }
-            sBannerView.setVisibility(View.VISIBLE);
-        });
-    }
-
-    public static void hideBanner() {
-        final Activity act = getActivity();
-        if (act == null) return;
-        act.runOnUiThread(() -> {
-            if (sBannerView != null) {
-                sBannerView.setVisibility(View.GONE);
-            }
-        });
-    }
-
     public static void showPrivacyOptions() {
         final Activity act = getActivity();
         if (act == null) return;
@@ -275,13 +184,23 @@ public class AdMobBridge {
         }));
     }
 
+    /** Alias matching shared/cocos-kit HapticsKit contract. */
+    public static void impact(final String style) {
+        vibrate(style);
+    }
+
     public static void vibrate(final String style) {
         final Activity act = getActivity();
         if (act == null) return;
         try {
             Vibrator v = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
             if (v == null || !v.hasVibrator()) return;
-            long ms = "medium".equals(style) ? 18 : 10;
+            long ms = 10;
+            if ("heavy".equals(style) || "warning".equals(style)) {
+                ms = 28;
+            } else if ("medium".equals(style) || "success".equals(style)) {
+                ms = 18;
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
             } else {
@@ -292,7 +211,7 @@ public class AdMobBridge {
     }
 
     private static Activity getActivity() {
-        return sActivity;  // CocosHelper.getActivity() does not exist in Cocos 3.8.x
+        return sActivity;
     }
 
     private static void notifyJs(final String event, final String detail) {

@@ -30,8 +30,13 @@ MIN_SDK="${MIN_SDK:-24}"
 APP_ABI="${APP_ABI:-arm64-v8a}"
 APP_NAME="${APP_NAME:-screwout}"
 KEY_PASS="${KEY_PASS:-${KEYSTORE_PASS:-}}"
-# Official Google test App ID; paste the production one before going live.
-ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~9087225241}"
+# Debug builds always use Google's official test App ID. Release builds use
+# the production app ID unless an explicit override is supplied.
+if [[ "$STAGE" == "debug" ]]; then
+	ADMOB_APP_ID="ca-app-pub-3940256099942544~3347511713"
+else
+	ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~9087225241}"
+fi
 
 eval "$(python3 "$ROOT/tools/set_versions.py" get)"
 VERSION="${VERSION:-$version}"
@@ -116,7 +121,7 @@ if [[ $rc != 36 && $rc != 0 ]]; then
 	echo "Cocos CLI build failed with exit code $rc (36=ok, 32=bad params, 34=build error)" >&2
 	exit 1
 fi
-python3 "$ROOT/tools/apply_custom_splash.py"
+python3 "$ROOT/../shared/build-tools/apply_brand_splash.py" "$ROOT"
 if [[ ! -d "$PROJ_DIR" ]]; then
 	echo "No Gradle project at $PROJ_DIR" >&2
 	exit 1
@@ -187,18 +192,57 @@ mkdir -p "$JAVA_DIR"
 cp "$ROOT/native/android/admob/AdMobBridge.java" "$JAVA_DIR/"
 
 # 2. AdMob APPLICATION_ID meta-data inside <application>.
-if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MAIN_MANIFEST"; then
+if grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MAIN_MANIFEST"; then
+	ADMOB_APP_ID="$ADMOB_APP_ID" perl -0pi -e 's/(<meta-data\s+android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"\s+android:value=")[^"]*(")/$1$ENV{ADMOB_APP_ID}$2/' "$MAIN_MANIFEST"
+	if ! grep -Fq "android:value=\"$ADMOB_APP_ID\"" "$MAIN_MANIFEST"; then
+		echo "Failed to set AdMob APPLICATION_ID in $MAIN_MANIFEST" >&2
+		exit 1
+	fi
+	echo "manifest: AdMob APPLICATION_ID set to selected stage ID"
+else
 	META_LINE="        <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"$ADMOB_APP_ID\" />"
 	awk -v line="$META_LINE" 'BEGIN{done=0} /<application/{print; if(!done){print line; done=1; next} next} {print}' \
 		"$MAIN_MANIFEST" > "$MAIN_MANIFEST.tmp" && mv "$MAIN_MANIFEST.tmp" "$MAIN_MANIFEST"
 	echo "manifest: AdMob APPLICATION_ID injected"
 fi
 
-# 3. play-services-ads dependency in app/build.gradle.
+# 3. play-services-ads dependency + 16KB page-size flags in app/build.gradle.
 APP_GRADLE="$NATIVE_DIR/app/build.gradle"
 if [[ ! -f "$APP_GRADLE" ]]; then
 	echo "app/build.gradle not found at $APP_GRADLE" >&2
 	exit 1
+fi
+if ! grep -q "ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES" "$APP_GRADLE"; then
+	sed -i.bak 's|"-DANDROID_ARM_NEON=TRUE"|"-DANDROID_ARM_NEON=TRUE", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"|g' \
+		"$APP_GRADLE" && rm -f "$APP_GRADLE.bak"
+	echo "app/build.gradle: ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON added"
+fi
+if ! grep -q "useLegacyPackaging" "$APP_GRADLE"; then
+	python3 - "$APP_GRADLE" <<'PY'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+anchor = "    externalNativeBuild {"
+block = (
+    "    packaging {\n"
+    "        jniLibs {\n"
+    "            useLegacyPackaging = false\n"
+    "        }\n"
+    "    }\n\n"
+)
+if anchor in src:
+    open(p, "w").write(src.replace(anchor, block + anchor, 1))
+PY
+	echo "app/build.gradle: jniLibs.useLegacyPackaging = false added"
+fi
+if [[ -f "$NATIVE_DIR/CMakeLists.txt" ]] && ! grep -q "max-page-size=16384" "$NATIVE_DIR/CMakeLists.txt"; then
+	printf '\ntarget_link_options(${CC_LIB_NAME} PRIVATE "-Wl,-z,max-page-size=16384")\n' >> "$NATIVE_DIR/CMakeLists.txt"
+	echo "CMakeLists.txt: -Wl,-z,max-page-size=16384 added"
+fi
+if [[ -d "$ROOT/native/android/res" ]]; then
+	mkdir -p "$NATIVE_DIR/res"
+	cp -R "$ROOT/native/android/res/." "$NATIVE_DIR/res/"
+	echo "res: synced native/android/res -> $NATIVE_DIR/res"
 fi
 if ! grep -q "play-services-ads" "$APP_GRADLE"; then
 	sed -i.bak "s|^dependencies {|dependencies {\n    implementation 'com.google.android.gms:play-services-ads:24.4.0'|" \
@@ -246,7 +290,13 @@ sed -i.bak "s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" "$APP_GRADLE"
 rm -f "$APP_GRADLE.bak"
 echo "app/build.gradle: version $VERSION ($BUILD)"
 
-# 6. Portrait lock.
+# 6. Portrait lock + 16KB extractNativeLibs removal + AD_ID permission.
+sed -i.bak 's/ android:extractNativeLibs="true"//g' "$MAIN_MANIFEST" && rm -f "$MAIN_MANIFEST.bak"
+if ! grep -q 'com.google.android.gms.permission.AD_ID' "$MAIN_MANIFEST"; then
+	sed -i.bak 's|<application|  <uses-permission android:name="com.google.android.gms.permission.AD_ID"/>\n  <application|' \
+		"$MAIN_MANIFEST" && rm -f "$MAIN_MANIFEST.bak"
+	echo "manifest: AD_ID permission added"
+fi
 if grep -q 'android:screenOrientation=' "$MAIN_MANIFEST"; then
 	sed -i.bak 's/android:screenOrientation="[^"]*"/android:screenOrientation="portrait"/' \
 		"$MAIN_MANIFEST" && rm -f "$MAIN_MANIFEST.bak"

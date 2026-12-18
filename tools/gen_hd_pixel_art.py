@@ -12,13 +12,14 @@ import os
 from PIL import Image, ImageDraw
 
 ROOT = "/Users/echo/workspace/CocosGames/ScrewOut"
-GAMES_DIR = os.path.join(ROOT, "assets/resources/sprites/games")
+ATLAS_PNG = os.path.join(ROOT, "assets/resources/sprites/atlases/gameplay_sheet.png")
+ATLAS_MANIFEST = os.path.join(ROOT, "assets/resources/config/gameplay_sheet_manifest.json")
 PAINT_DIR = os.path.join(ROOT, "assets/resources/paint")
 CONFIG_DIR = os.path.join(ROOT, "assets/resources/config")
 
 GRID = 28
-CELL_PX = 16
-CANVAS_PX = GRID * CELL_PX  # 448x448
+CELL_PX = 24
+CANVAS_PX = GRID * CELL_PX  # 672x672 crisp Retina-ready 3D gummy screw mosaic
 
 # Scheme A (Royal Candy) canonical RGBs for nearest-color quantization
 PALETTE_RGB = {
@@ -260,11 +261,26 @@ def generate_all():
     os.makedirs(PAINT_DIR, exist_ok=True)
     os.makedirs(CONFIG_DIR, exist_ok=True)
 
-    # Load actual Scheme-A 3D screws resized to CELL_PX x CELL_PX
+    # Load actual NEW Royal Pâtisserie 3D glossy gummy screws from gameplay_sheet.png
+    atlas_im = Image.open(ATLAS_PNG).convert("RGBA")
+    with open(ATLAS_MANIFEST, "r", encoding="utf-8") as mf:
+        atlas_frames = json.load(mf)["frames"]
+
     screw_sprites = {}
+    # Subtle soft warm drop shadow behind each gummy screw bead for depth
+    shadow_base = Image.new("RGBA", (CELL_PX, CELL_PX), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow_base)
+    sd.ellipse([2, 3, CELL_PX - 2, CELL_PX - 1], fill=(110, 58, 48, 52))
+
     for cid in range(1, 11):
-        sp = Image.open(os.path.join(GAMES_DIR, f"gbz_screw{cid}.png")).convert("RGBA")
-        screw_sprites[cid] = sp.resize((CELL_PX, CELL_PX), Image.Resampling.LANCZOS)
+        fr = atlas_frames[f"screw_{cid}"]
+        sp = atlas_im.crop((fr["x"], fr["y"], fr["x"] + fr["w"], fr["y"] + fr["h"]))
+        # Fit with 1px breathing room so beads read as distinct glossy candy pearls
+        bead_sz = CELL_PX - 2
+        bead = sp.resize((bead_sz, bead_sz), Image.Resampling.LANCZOS)
+        cell_im = shadow_base.copy()
+        cell_im.alpha_composite(bead, (1, 1))
+        screw_sprites[cid] = cell_im
 
     art_specs = [
         ("lucky_cat", "Lucky Cat"),
@@ -301,25 +317,33 @@ def generate_all():
                     cells.append([c, r, cid])
                     finish_im.alpha_composite(screw_sprites[cid], (c * CELL_PX, r * CELL_PX))
 
-        # Generate crisp dashed outer contour outline (like original xiankuang!)
+        # Generate warm patisserie rose-caramel dashed outer contour + ultra-soft stencil fill
         outline_im = Image.new("RGBA", (CANVAS_PX, CANVAS_PX), (0, 0, 0, 0))
         od = ImageDraw.Draw(outline_im)
-        dash_color = (100, 116, 139, 195)
+        stencil_fill = (212, 152, 146, 26)
+        dash_color = (182, 122, 116, 205)
         for r in range(GRID):
             for c in range(GRID):
                 if occ[r][c] == 0:
                     continue
                 x0, y0 = c * CELL_PX, r * CELL_PX
                 x1, y1 = x0 + CELL_PX, y0 + CELL_PX
-                # Draw subtle dashed edge on boundary sides facing empty space
+                od.rectangle([x0, y0, x1, y1], fill=stencil_fill)
+        for r in range(GRID):
+            for c in range(GRID):
+                if occ[r][c] == 0:
+                    continue
+                x0, y0 = c * CELL_PX, r * CELL_PX
+                x1, y1 = x0 + CELL_PX, y0 + CELL_PX
+                # Draw subtle warm dashed edge on boundary sides facing empty space
                 if r == 0 or occ[r - 1][c] == 0:
-                    od.line([(x0 + 2, y0), (x1 - 2, y0)], fill=dash_color, width=3)
+                    od.line([(x0 + 3, y0), (x1 - 3, y0)], fill=dash_color, width=3)
                 if r == GRID - 1 or occ[r + 1][c] == 0:
-                    od.line([(x0 + 2, y1), (x1 - 2, y1)], fill=dash_color, width=3)
+                    od.line([(x0 + 3, y1), (x1 - 3, y1)], fill=dash_color, width=3)
                 if c == 0 or occ[r][c - 1] == 0:
-                    od.line([(x0, y0 + 2), (x0, y1 - 2)], fill=dash_color, width=3)
+                    od.line([(x0, y0 + 3), (x0, y1 - 3)], fill=dash_color, width=3)
                 if c == GRID - 1 or occ[r][c + 1] == 0:
-                    od.line([(x1, y0 + 2), (x1, y1 - 2)], fill=dash_color, width=3)
+                    od.line([(x1, y0 + 3), (x1, y1 - 3)], fill=dash_color, width=3)
 
         finish_im.save(os.path.join(PAINT_DIR, f"art_{art_id}_finish.png"))
         outline_im.save(os.path.join(PAINT_DIR, f"art_{art_id}_outline.png"))

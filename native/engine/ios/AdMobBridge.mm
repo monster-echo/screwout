@@ -8,16 +8,11 @@
 
 @interface AdMobBridge () <GADFullScreenContentDelegate>
 @property (nonatomic, copy) NSString *rewardedUnitId;
-@property (nonatomic, copy) NSString *interstitialUnitId;
-@property (nonatomic, copy) NSString *bannerUnitId;
 @property (nonatomic, copy) NSString *activePlacement;
 @property (nonatomic, assign) BOOL sdkStarted;
 @property (nonatomic, assign) BOOL rewardedLoading;
-@property (nonatomic, assign) BOOL interstitialLoading;
 @property (nonatomic, assign) BOOL rewardEarnedInSession;
 @property (nonatomic, strong) GADRewardedAd *rewardedAd;
-@property (nonatomic, strong) GADInterstitialAd *interstitialAd;
-@property (nonatomic, strong) GADBannerView *bannerView;
 @end
 
 @implementation AdMobBridge
@@ -59,10 +54,14 @@
 + (void)initWithRewarded:(NSString *)rewardedId
             interstitial:(NSString *)interstitialId
                   banner:(NSString *)bannerId {
+    (void)interstitialId;
+    (void)bannerId;
     AdMobBridge *ins = [self shared];
+#if DEBUG
+    ins.rewardedUnitId = @"ca-app-pub-3940256099942544/1712485313";
+#else
     ins.rewardedUnitId = rewardedId ?: @"";
-    ins.interstitialUnitId = interstitialId ?: @"";
-    ins.bannerUnitId = bannerId ?: @"";
+#endif
 
     dispatch_async(dispatch_get_main_queue(), ^{
         [ins requestATTAndConsent];
@@ -76,9 +75,11 @@
         [UMPConsentInformation.sharedInstance
             requestConsentInfoUpdateWithParameters:params
             completionHandler:^(NSError * _Nullable requestError) {
+                (void)requestError;
                 UIViewController *vc = [AdMobBridge topViewController];
                 [UMPConsentForm loadAndPresentIfRequiredFromViewController:vc
                     completionHandler:^(NSError * _Nullable formError) {
+                        (void)formError;
                         if (UMPConsentInformation.sharedInstance.canRequestAds) {
                             [self startMobileAds];
                         }
@@ -90,9 +91,9 @@
     };
 
     if (@available(iOS 14, *)) {
-        // iOS 15+ requires UIApplicationStateActive before showing ATT dialog; delay 1.0s safely.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus status) {
+                (void)status;
                 dispatch_async(dispatch_get_main_queue(), runUMP);
             }];
         });
@@ -105,9 +106,9 @@
     if (self.sdkStarted) return;
     self.sdkStarted = YES;
     [GADMobileAds.sharedInstance startWithCompletionHandler:^(GADInitializationStatus * _Nonnull status) {
+        (void)status;
         [AdMobBridge notifyJs:@"sdk_ready" detail:@"ios"];
         [self preloadRewarded];
-        [self preloadInterstitial];
     }];
 }
 
@@ -130,22 +131,8 @@
     }];
 }
 
-- (void)preloadInterstitial {
-    if (self.interstitialLoading || self.interstitialAd != nil || self.interstitialUnitId.length == 0) return;
-    self.interstitialLoading = YES;
-    [GADInterstitialAd loadWithAdUnitID:self.interstitialUnitId
-                                request:[GADRequest request]
-                      completionHandler:^(GADInterstitialAd * _Nullable ad, NSError * _Nullable error) {
-        self.interstitialLoading = NO;
-        if (error) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [self preloadInterstitial];
-            });
-            return;
-        }
-        self.interstitialAd = ad;
-        self.interstitialAd.fullScreenContentDelegate = self;
-    }];
++ (void)showRewardedAd:(NSString *)placement {
+    [self showRewarded:placement];
 }
 
 + (void)showRewarded:(NSString *)placement {
@@ -168,69 +155,38 @@
     });
 }
 
-+ (void)showInterstitial:(NSString *)reason {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        AdMobBridge *ins = [self shared];
-        UIViewController *vc = [self topViewController];
-        if (!ins.interstitialAd || !vc) {
-            [ins preloadInterstitial];
-            [self notifyJs:@"interstitial_failed" detail:reason];
-            return;
-        }
-        GADInterstitialAd *ad = ins.interstitialAd;
-        ins.interstitialAd = nil;
-        ins.activePlacement = reason ?: @"";
-        [self notifyJs:@"interstitial_shown" detail:ins.activePlacement];
-        [ad presentFromRootViewController:vc];
-    });
-}
-
-+ (void)showBanner {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        AdMobBridge *ins = [self shared];
-        UIViewController *vc = [self topViewController];
-        if (!vc || ins.bannerUnitId.length == 0) return;
-        if (!ins.bannerView) {
-            CGFloat width = CGRectGetWidth(UIEdgeInsetsInsetRect(vc.view.frame, vc.view.safeAreaInsets));
-            GADAdSize size = GADCurrentOrientationAnchoredAdaptiveBannerAdSizeWithWidth(width);
-            GADBannerView *bv = [[GADBannerView alloc] initWithAdSize:size];
-            bv.adUnitID = ins.bannerUnitId;
-            bv.rootViewController = vc;
-            bv.translatesAutoresizingMaskIntoConstraints = NO;
-            [vc.view addSubview:bv];
-            [NSLayoutConstraint activateConstraints:@[
-                [bv.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],
-                [bv.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor]
-            ]];
-            [bv loadRequest:[GADRequest request]];
-            ins.bannerView = bv;
-        }
-        ins.bannerView.hidden = NO;
-    });
-}
-
-+ (void)hideBanner {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        AdMobBridge *ins = [self shared];
-        if (ins.bannerView) ins.bannerView.hidden = YES;
-    });
-}
-
 + (void)showPrivacyOptions {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *vc = [self topViewController];
         if (!vc) return;
         [UMPConsentForm presentPrivacyOptionsFormFromViewController:vc completionHandler:^(NSError * _Nullable err) {
-            // Optional callback
+            (void)err;
         }];
     });
 }
 
++ (void)impact:(NSString *)style {
+    [self vibrate:style];
+}
+
 + (void)vibrate:(NSString *)style {
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIImpactFeedbackStyle s = [style isEqualToString:@"medium"]
-            ? UIImpactFeedbackStyleMedium
-            : UIImpactFeedbackStyleLight;
+        if ([style isEqualToString:@"success"]) {
+            UINotificationFeedbackGenerator *gen = [[UINotificationFeedbackGenerator alloc] init];
+            [gen notificationOccurred:UINotificationFeedbackTypeSuccess];
+            return;
+        }
+        if ([style isEqualToString:@"warning"]) {
+            UINotificationFeedbackGenerator *gen = [[UINotificationFeedbackGenerator alloc] init];
+            [gen notificationOccurred:UINotificationFeedbackTypeWarning];
+            return;
+        }
+        UIImpactFeedbackStyle s = UIImpactFeedbackStyleLight;
+        if ([style isEqualToString:@"heavy"]) {
+            s = UIImpactFeedbackStyleHeavy;
+        } else if ([style isEqualToString:@"medium"]) {
+            s = UIImpactFeedbackStyleMedium;
+        }
         UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:s];
         [gen impactOccurred];
     });
@@ -244,19 +200,14 @@
             [AdMobBridge notifyJs:@"rewarded_dismissed" detail:self.activePlacement];
         }
         [self preloadRewarded];
-    } else if ([ad isKindOfClass:[GADInterstitialAd class]]) {
-        [AdMobBridge notifyJs:@"interstitial_dismissed" detail:self.activePlacement];
-        [self preloadInterstitial];
     }
 }
 
 - (void)ad:(id<GADFullScreenPresentingAd>)ad didFailToPresentFullScreenContentWithError:(NSError *)error {
+    (void)error;
     if ([ad isKindOfClass:[GADRewardedAd class]]) {
         [AdMobBridge notifyJs:@"rewarded_failed" detail:self.activePlacement];
         [self preloadRewarded];
-    } else if ([ad isKindOfClass:[GADInterstitialAd class]]) {
-        [AdMobBridge notifyJs:@"interstitial_failed" detail:self.activePlacement];
-        [self preloadInterstitial];
     }
 }
 

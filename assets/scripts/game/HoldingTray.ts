@@ -1,4 +1,4 @@
-import { _decorator, Color, Component, Graphics, Node, Sprite, UITransform, Vec3 } from 'cc';
+import { _decorator, Color, Component, Node, Sprite, UITransform, Vec3 } from 'cc';
 import { SCREW_FALLBACK_COLORS } from '../core/GameTypes';
 import { ThemeManager } from '../core/ThemeManager';
 
@@ -28,15 +28,13 @@ export class HoldingTray extends Component {
             const sUi = slot.addComponent(UITransform);
             sUi.setContentSize(58, 58);
 
+            const bg = slot.addComponent(Sprite);
+            bg.sizeMode = Sprite.SizeMode.CUSTOM;
             if (holeSf) {
-                const bg = slot.addComponent(Sprite);
-                bg.sizeMode = Sprite.SizeMode.CUSTOM;
                 bg.spriteFrame = holeSf;
+                bg.color = Color.WHITE.clone();
             } else {
-                const g = slot.addComponent(Graphics);
-                g.fillColor = new Color(185, 190, 196, 255);
-                g.circle(0, 0, 24);
-                g.fill();
+                bg.color = new Color(185, 160, 172, 200);
             }
 
             // Screw sprite child (stored directly in _screwNodes so renaming to color_part never breaks lookup)
@@ -91,6 +89,7 @@ export class HoldingTray extends Component {
         screwNode.setScale(Vec3.ONE);
         const sp = screwNode.getComponent(Sprite);
         if (sp) {
+            sp.sizeMode = Sprite.SizeMode.CUSTOM;
             const sf = ThemeManager.ins.getScrewSprite(colorId);
             if (sf) {
                 sp.spriteFrame = sf;
@@ -108,7 +107,9 @@ export class HoldingTray extends Component {
         for (let i = 0; i < this._slotNodes.length; i++) {
             const bgSp = this._slotNodes[i].getComponent(Sprite);
             if (bgSp && holeSf) {
+                bgSp.sizeMode = Sprite.SizeMode.CUSTOM;
                 bgSp.spriteFrame = holeSf;
+                bgSp.color = Color.WHITE.clone();
             }
             const colId = this.screwArr[i];
             const sNode = this._screwNodes[i];
@@ -116,6 +117,7 @@ export class HoldingTray extends Component {
                 const sp = sNode.getComponent(Sprite);
                 const sf = ThemeManager.ins.getScrewSprite(colId);
                 if (sp && sf) {
+                    sp.sizeMode = Sprite.SizeMode.CUSTOM;
                     sp.spriteFrame = sf;
                     sp.color = Color.WHITE.clone();
                 }

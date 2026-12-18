@@ -7,6 +7,12 @@ profiles/
 .DS_Store
 node_modules/
 tools/autoplay_report.json
+tools/watch_autoplay_report.json
+tools/e2e_rewards_report.json
+art_src/
+store_assets/qa_playtest/
+store_assets/board_sheet.html
+site/.wrangler/
 export/
 dist/
 .tmp/

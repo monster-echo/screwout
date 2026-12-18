@@ -1,4 +1,5 @@
 import { _decorator, Color, Component, Label, Node, Sprite, tween, UITransform, Vec3 } from 'cc';
+import { ResManager } from '../core/ResManager';
 import { ThemeManager } from '../core/ThemeManager';
 import { SCREW_FALLBACK_COLORS } from '../core/GameTypes';
 
@@ -17,6 +18,7 @@ export class TargetBox extends Component {
     private _coverNode: Node | null = null;
     private _coverSprite: Sprite | null = null;
     private _lockNode: Node | null = null;
+    private _adBadgeSprite: Sprite | null = null;
     private _screwsRoot: Node | null = null;
     private _orgAngle = 0;
     private _onLockClick: ((box: TargetBox) => void) | null = null;
@@ -63,7 +65,7 @@ export class TargetBox extends Component {
         this._coverSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         this._coverNode.active = false;
 
-        // Lock overlay (for locked boxes)
+        // Lock overlay (for locked boxes with Rewarded Ad badge cue)
         this._lockNode = new Node('lock');
         this._lockNode.setParent(this.node);
         this._lockNode.setPosition(0, 0, 0);
@@ -77,16 +79,28 @@ export class TargetBox extends Component {
             lSp.color = Color.WHITE.clone();
         } else {
             lSp.color = new Color(90, 96, 115, 220);
-            const badge = new Node('lockLabel');
-            badge.setParent(this._lockNode);
-            badge.setPosition(0, 0, 0);
-            const bUi = badge.addComponent(UITransform);
-            bUi.setContentSize(130, 50);
-            const lbl = badge.addComponent(Label);
-            lbl.string = 'UNLOCK';
-            lbl.fontSize = 24;
-            lbl.lineHeight = 32;
-            lbl.color = Color.WHITE.clone();
+        }
+
+        // Rewarded AD visual badge on locked box
+        const adBadge = new Node('ad_badge');
+        adBadge.setParent(this._lockNode);
+        adBadge.setPosition(40, -64, 0);
+        const abUi = adBadge.addComponent(UITransform);
+        abUi.setContentSize(56, 42);
+        const abSp = adBadge.addComponent(Sprite);
+        abSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        this._adBadgeSprite = abSp;
+        const adBadgeSf = ResManager.ins.getUiSprite('icon_ad_badge');
+        if (adBadgeSf) {
+            abSp.spriteFrame = adBadgeSf;
+            abSp.color = Color.WHITE.clone();
+        } else if (!lockedSf) {
+            const badgeLbl = adBadge.addComponent(Label);
+            badgeLbl.string = 'AD';
+            badgeLbl.fontSize = 20;
+            badgeLbl.lineHeight = 26;
+            badgeLbl.isBold = true;
+            badgeLbl.color = Color.WHITE.clone();
         }
 
         this._lockNode.on(Node.EventType.TOUCH_END, () => {
@@ -100,6 +114,7 @@ export class TargetBox extends Component {
     public refresh(colorId: number): void {
         this.colorId = colorId;
         if (this._bodySprite) {
+            this._bodySprite.sizeMode = Sprite.SizeMode.CUSTOM;
             const boxSf = ThemeManager.ins.getBoxSprite(colorId);
             if (boxSf) {
                 this._bodySprite.spriteFrame = boxSf;
@@ -113,12 +128,14 @@ export class TargetBox extends Component {
             const sNode = this.screwList[i];
             const sp = sNode.getComponent(Sprite);
             if (sp && screwSf) {
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
                 sp.spriteFrame = screwSf;
                 sp.color = Color.WHITE.clone();
             }
             sNode.active = i < this.screwNum;
         }
         if (this._coverSprite) {
+            this._coverSprite.sizeMode = Sprite.SizeMode.CUSTOM;
             const covSf = ThemeManager.ins.getCoverSprite(colorId);
             if (covSf) {
                 this._coverSprite.spriteFrame = covSf;
@@ -143,8 +160,15 @@ export class TargetBox extends Component {
         const lSp = this._lockNode.getComponent(Sprite);
         const lockedSf = ThemeManager.ins.getLockedBoxSprite();
         if (lSp && lockedSf) {
+            lSp.sizeMode = Sprite.SizeMode.CUSTOM;
             lSp.spriteFrame = lockedSf;
             lSp.color = Color.WHITE.clone();
+        }
+        const adBadgeSf = ResManager.ins.getUiSprite('icon_ad_badge');
+        if (this._adBadgeSprite && adBadgeSf) {
+            this._adBadgeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            this._adBadgeSprite.spriteFrame = adBadgeSf;
+            this._adBadgeSprite.color = Color.WHITE.clone();
         }
     }
 

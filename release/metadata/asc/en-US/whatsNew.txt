@@ -1,1 +1,5 @@
-First release! Unscrew candy bolts, match pastry boxes and build 3D pixel artworks.
+Royal Pâtisserie Visual Overhaul & Milestone Rewards!
+- Brand-new 3D butter-cookie & scalloped royal-icing boards with soft layer shadows and glossy gummy screws.
+- Redesigned luxury patisserie UI, soft-focus backgrounds, and HD 3D-screw pixel artworks.
+- New milestone rewards: earn a free booster on every completed pixel artwork (with optional 2X ad bonus) and every 5 levels!
+- Smoother screen transitions and performance improvements.

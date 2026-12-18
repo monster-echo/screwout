@@ -1,4 +1,5 @@
-import { AudioClip, AudioSource, Node, resources } from 'cc';
+import { AudioClip, Node, resources } from 'cc';
+import { AudioKit } from '../shared';
 import { DataManager } from './DataManager';
 
 export class AudioManager {
@@ -10,14 +11,17 @@ export class AudioManager {
         return this._ins;
     }
 
-    private _source: AudioSource | null = null;
     private _clips: Map<string, AudioClip> = new Map();
     private _loaded = false;
 
-    public init(hostNode: Node): void {
-        if (!this._source) {
-            this._source = hostNode.getComponent(AudioSource) || hostNode.addComponent(AudioSource);
-        }
+    public init(_hostNode?: Node): void {
+        AudioKit.init({
+            storagePrefix: 'screwout',
+            defaultBgmVolume: 0.55,
+            defaultSfxVolume: 0.9,
+            sfxThrottleMs: 35,
+        });
+        AudioKit.setSfxMuted(!DataManager.ins.soundEnabled);
     }
 
     public loadAll(): Promise<void> {
@@ -50,10 +54,14 @@ export class AudioManager {
 
     public play(clipName: string, volume = 1.0): void {
         if (!DataManager.ins.soundEnabled) return;
-        if (!this._source) return;
-        const clip = this._clips.get(clipName);
-        if (clip) {
-            this._source.playOneShot(clip, volume);
-        }
+        const clip = this._clips.get(clipName) || null;
+        if (!clip) return;
+        AudioKit.setSfxMuted(false);
+        AudioKit.playSfx(clip, volume);
+    }
+
+    public setMuted(muted: boolean): void {
+        AudioKit.setSfxMuted(muted);
+        AudioKit.setBgmMuted(muted);
     }
 }
