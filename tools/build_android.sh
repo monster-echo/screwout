@@ -441,9 +441,10 @@ fi
 cp "$AAB" "$OUT_DIR/$APP_NAME-release.aab"
 
 echo "== verify versionCode"
-MERGED_MANIFEST="$(find "$PROJ_DIR" -path '*/intermediates/merged_manifest/release/*/AndroidManifest.xml' -print -quit || true)"
-if [[ -n "$MERGED_MANIFEST" ]]; then
-	CODE="$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' "$MERGED_MANIFEST" | head -1)"
+CODE="$(find "$PROJ_DIR" -path '*/intermediates/merged_manifest/release/*/AndroidManifest.xml' \
+	-exec grep -h -o 'android:versionCode="[0-9]*"' {} + 2>/dev/null \
+	| head -1 | sed -n 's/.*"\([0-9]*\)".*/\1/p' || true)"
+if [[ -n "$CODE" ]]; then
 	if [[ "$CODE" == "$BUILD" ]]; then
 		echo "versionCode $CODE matches build $BUILD (merged release manifest)"
 	else
@@ -451,7 +452,7 @@ if [[ -n "$MERGED_MANIFEST" ]]; then
 		exit 1
 	fi
 else
-	echo "::warning::merged release manifest not found; skipped versionCode check"
+	echo "::warning::android:versionCode not found in merged release manifests; skipped check"
 fi
 
 echo

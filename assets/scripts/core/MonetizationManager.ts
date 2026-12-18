@@ -47,7 +47,7 @@ export class MonetizationManager {
     }
 
     public static readonly PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
-    public static readonly APP_VERSION = '1.1.2';
+    public static readonly APP_VERSION = '1.1.3';
 
     private static readonly ANDROID_BRIDGE = 'com/screwout/ads/AdMobBridge';
     private static readonly IOS_BRIDGE = 'AdMobBridge';
