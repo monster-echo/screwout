@@ -46,6 +46,7 @@ public class AppActivity extends CocosActivity {
     protected void onResume() {
         super.onResume();
         SDKWrapper.shared().onResume();
+        com.screwout.ads.AdMobBridge.onResume(this);
     }
 
     @Override
@@ -57,6 +58,9 @@ public class AppActivity extends CocosActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (isFinishing() || isTaskRoot()) {
+            com.screwout.ads.AdMobBridge.detachActivity(this);
+        }
         // Workaround in https://stackoverflow.com/questions/16283079/re-launch-of-activity-on-home-button-but-only-the-first-time/16447508
         if (!isTaskRoot()) {
             return;

@@ -59,10 +59,17 @@ export class PopupsController {
     // Settings
     private _settingsNode: Node | null = null;
     private _settingsCard: Node | null = null;
+    private _settingsRibbonNode: Node | null = null;
+    private _settingsCloseNode: Node | null = null;
+    private _settingsVersionNode: Node | null = null;
     private _soundBtnNode: Node | null = null;
     private _soundBtnLbl: Label | null = null;
     private _vibeBtnNode: Node | null = null;
     private _vibeBtnLbl: Label | null = null;
+    private _privacyPolicyBtn: Node | null = null;
+    private _adPrivacyBtn: Node | null = null;
+    private _settingsCardHeight = 560;
+    private _lastInsets: SafeInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 
     // Gallery
     private _galleryNode: Node | null = null;
@@ -379,6 +386,7 @@ export class PopupsController {
 
         const ribbon = createSlicedPanel('ribbon', card, 'ui_ribbon_header', 380, 80);
         ribbon.setPosition(0, 268, 0);
+        this._settingsRibbonNode = ribbon;
         createLabel('title', ribbon, 'SETTINGS', 30, UI_COLORS.WHITE, 240, 44, {
             bold: true,
             wrap: false,
@@ -391,6 +399,7 @@ export class PopupsController {
             if (this._settingsNode) this._settingsNode.active = false;
         });
         closeBtn.setPosition(230, 236, 0);
+        this._settingsCloseNode = closeBtn;
         registerUiTarget(['settings_close', 'close_settings', 'close'], closeBtn);
 
         const soundBtn = createSlicedButton(
@@ -445,11 +454,28 @@ export class PopupsController {
         this._vibeBtnLbl = vibeBtn.getComponentInChildren(Label);
         registerUiTarget(['haptics', 'vibrate', 'btn_haptics', 'settings_haptics', 'btn_vibe'], vibeBtn);
 
-        const privacyBtn = createSlicedButton(
-            'btn_privacy',
+        const privacyPolicyBtn = createSlicedButton(
+            'btn_privacy_policy',
             card,
             'btn_pill_purple',
-            'AD PRIVACY & POLICY',
+            'PRIVACY POLICY',
+            410,
+            72,
+            () => {
+                AudioManager.ins.play(AudioClips.GAME_CLICK);
+                MonetizationManager.ins.openPrivacyPolicy();
+            },
+            { fontSize: 23, textHex: UI_COLORS.WHITE, outlineHex: UI_COLORS.OUTLINE_PLUM },
+        );
+        privacyPolicyBtn.setPosition(0, -90, 0);
+        this._privacyPolicyBtn = privacyPolicyBtn;
+        registerUiTarget(['btn_privacy_policy', 'privacy_policy'], privacyPolicyBtn);
+
+        const adPrivacyBtn = createSlicedButton(
+            'btn_ad_privacy',
+            card,
+            'btn_pill_purple',
+            'AD PRIVACY',
             410,
             72,
             () => {
@@ -458,10 +484,12 @@ export class PopupsController {
             },
             { fontSize: 23, textHex: UI_COLORS.WHITE, outlineHex: UI_COLORS.OUTLINE_PLUM },
         );
-        privacyBtn.setPosition(0, -90, 0);
-        registerUiTarget(['btn_privacy', 'privacy'], privacyBtn);
+        adPrivacyBtn.setPosition(0, -130, 0);
+        adPrivacyBtn.active = false;
+        this._adPrivacyBtn = adPrivacyBtn;
+        registerUiTarget(['btn_ad_privacy', 'ad_privacy'], adPrivacyBtn);
 
-        createLabel(
+        const verLbl = createLabel(
             'ver_lbl',
             card,
             `Screw Out: Sweet Jam  v${MonetizationManager.APP_VERSION}`,
@@ -470,8 +498,12 @@ export class PopupsController {
             460,
             32,
             { bold: false },
-        ).node.setPosition(0, -196, 0);
+        );
+        verLbl.node.setPosition(0, -196, 0);
+        this._settingsVersionNode = verLbl.node;
 
+        MonetizationManager.ins.setPrivacyStateListener(() => this.refreshPrivacyControls());
+        this.refreshPrivacyControls();
         this._settingsNode.active = false;
     }
 
@@ -616,6 +648,7 @@ export class PopupsController {
 
     public openSettings(): void {
         this.refreshSettingsLabels();
+        this.refreshPrivacyControls();
         if (this._settingsNode) this._settingsNode.active = true;
     }
 
@@ -640,26 +673,65 @@ export class PopupsController {
         if (this._galleryNode) this._galleryNode.active = false;
     }
 
-    public applyLayout(insets: SafeInsets): void {
+    private fitCard(card: Node | null, w: number, h: number, insets: SafeInsets): void {
+        if (!card || !card.isValid) return;
         const vis = view.getVisibleSize();
         const screenW = Math.max(360, Math.round(vis.width) || 750);
         const screenH = Math.max(568, Math.round(vis.height) || 1334);
         const availW = Math.max(320, screenW - insets.left - insets.right - 28);
         const availH = Math.max(460, screenH - insets.top - insets.bottom - 54);
         const yOffset = (insets.bottom - insets.top) * 0.35;
+        const sc = Math.min(1, availW / w, availH / (h + 46));
+        card.setScale(sc, sc, 1);
+        card.setPosition(0, yOffset, 0);
+    }
 
-        const fitCard = (card: Node | null, w: number, h: number) => {
-            if (!card) return;
-            const sc = Math.min(1, availW / w, availH / (h + 46));
-            card.setScale(sc, sc, 1);
-            card.setPosition(0, yOffset, 0);
-        };
+    private refreshPrivacyControls(): void {
+        if (!this._settingsCard || !this._settingsCard.isValid) return;
+        const showAdPrivacy = MonetizationManager.ins.isPrivacyOptionsRequired();
+        this._settingsCardHeight = showAdPrivacy ? 648 : 560;
 
-        fitCard(this._pauseCard, 540, 640);
-        fitCard(this._winCard, 580, 720);
-        fitCard(this._loseCard, 560, 520);
-        fitCard(this._settingsCard, 540, 560);
-        fitCard(this._galleryCard, 660, 950);
+        const cardUi = this._settingsCard.getComponent(UITransform);
+        if (cardUi) cardUi.setContentSize(540, this._settingsCardHeight);
+        const cardSp = this._settingsCard.getComponent(Sprite);
+        const panelSf = ResManager.ins.getUiSprite('ui_panel_cream');
+        if (cardSp && panelSf) {
+            applySlicedFrame(cardSp, panelSf, 540, this._settingsCardHeight);
+        }
+
+        if (showAdPrivacy) {
+            this._settingsRibbonNode?.setPosition(0, 312, 0);
+            this._settingsCloseNode?.setPosition(230, 280, 0);
+            this._soundBtnNode?.setPosition(0, 158, 0);
+            this._vibeBtnNode?.setPosition(0, 62, 0);
+            this._privacyPolicyBtn?.setPosition(0, -34, 0);
+            if (this._adPrivacyBtn) {
+                this._adPrivacyBtn.active = true;
+                this._adPrivacyBtn.setPosition(0, -130, 0);
+            }
+            this._settingsVersionNode?.setPosition(0, -236, 0);
+        } else {
+            this._settingsRibbonNode?.setPosition(0, 268, 0);
+            this._settingsCloseNode?.setPosition(230, 236, 0);
+            this._soundBtnNode?.setPosition(0, 114, 0);
+            this._vibeBtnNode?.setPosition(0, 12, 0);
+            this._privacyPolicyBtn?.setPosition(0, -90, 0);
+            if (this._adPrivacyBtn) {
+                this._adPrivacyBtn.active = false;
+            }
+            this._settingsVersionNode?.setPosition(0, -196, 0);
+        }
+
+        this.fitCard(this._settingsCard, 540, this._settingsCardHeight, this._lastInsets);
+    }
+
+    public applyLayout(insets: SafeInsets): void {
+        this._lastInsets = { ...insets };
+        this.fitCard(this._pauseCard, 540, 640, insets);
+        this.fitCard(this._winCard, 580, 720, insets);
+        this.fitCard(this._loseCard, 560, 520, insets);
+        this.fitCard(this._settingsCard, 540, this._settingsCardHeight, insets);
+        this.fitCard(this._galleryCard, 660, 950, insets);
     }
 
     private updateToggleIcon(btn: Node | null, frameName: string): void {

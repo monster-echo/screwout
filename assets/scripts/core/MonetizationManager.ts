@@ -1,7 +1,16 @@
 import { native, sys } from 'cc';
 import { HapticsKit, HapticStyle, RewardedAdService } from '../shared';
 import { DataManager } from './DataManager';
-import { getActiveAdMobUnits, isAdMobTestMode } from './AdMobConfig';
+import { getActiveAdMobUnits, getConfiguredTestDeviceIdentifiers, isAdMobTestMode } from './AdMobConfig';
+import {
+    buildAnalyticsEvent,
+    getRewardedAdFeedbackMessage,
+    parseNativeBridgeDetail,
+    PRIVACY_POLICY_URL,
+    resolvePrivacyAction,
+    RewardedAdLoadState,
+    shouldShowAdPrivacyButton,
+} from './MonetizationLogic';
 
 export type RewardedPlacement =
     | 'unlock_box'
@@ -10,11 +19,19 @@ export type RewardedPlacement =
     | 'paint_double_reward';
 
 export type AdMobCallbackEvent =
+    | 'att_status'
+    | 'consent_updated'
     | 'sdk_ready'
+    | 'rewarded_loading'
     | 'rewarded_loaded'
+    | 'rewarded_load_failed'
+    | 'rewarded_opened'
+    | 'rewarded_earned'
     | 'rewarded_complete'
     | 'rewarded_dismissed'
-    | 'rewarded_failed';
+    | 'rewarded_failed'
+    | 'privacy_options_closed'
+    | 'privacy_options_failed';
 
 /**
  * Rewarded-Video-Only Monetization Manager (AdMob + UMP + iOS ATT + Mini-Games + Haptics).
@@ -29,17 +46,19 @@ export class MonetizationManager {
         return this._ins;
     }
 
-    public static readonly PRIVACY_POLICY_URL = 'https://screw-out-sweet-jam.rwecho.workers.dev/privacy';
-    public static readonly APP_VERSION = '1.0.0';
+    public static readonly PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
+    public static readonly APP_VERSION = '1.1.1';
 
     private static readonly ANDROID_BRIDGE = 'com/screwout/ads/AdMobBridge';
     private static readonly IOS_BRIDGE = 'AdMobBridge';
 
     private _initialized = false;
     private _toastCallback: ((msg: string) => void) | null = null;
+    private _privacyStateListener: (() => void) | null = null;
+    private _adLoadState: RewardedAdLoadState = 'idle';
 
     constructor() {
-        // Forward native -> JS AdMob bridge events to RewardedAdService
+        // Forward native -> JS AdMob bridge events to RewardedAdService & telemetry
         (globalThis as Record<string, unknown>).__SCREW_OUT_ADMOB_CB__ = (
             event: AdMobCallbackEvent,
             detail = '',
@@ -52,6 +71,14 @@ export class MonetizationManager {
         this._toastCallback = cb;
     }
 
+    public setPrivacyStateListener(cb: (() => void) | null): void {
+        this._privacyStateListener = cb;
+    }
+
+    public getRewardedAdLoadState(): RewardedAdLoadState {
+        return this._adLoadState;
+    }
+
     /**
      * Initialize RewardedAdService, HapticsKit, and native AdMob SDK + UMP Consent + iOS ATT.
      */
@@ -60,13 +87,19 @@ export class MonetizationManager {
         this._initialized = true;
 
         const units = getActiveAdMobUnits();
-        this.trackEvent('admob_init', { testMode: isAdMobTestMode() });
+        const testDevices = getConfiguredTestDeviceIdentifiers();
+        this.trackEvent('admob_init', {
+            testMode: isAdMobTestMode(),
+            testDeviceCount: testDevices.length,
+        });
 
         RewardedAdService.init({
             iosAdUnitId: units.rewarded,
             androidAdUnitId: units.rewarded,
             androidBridgeClass: MonetizationManager.ANDROID_BRIDGE,
             iosBridgeClass: MonetizationManager.IOS_BRIDGE,
+            presentTimeoutMs: 15000,
+            adSessionTimeoutMs: 120000,
             webMockGrantReward: true,
         });
 
@@ -79,6 +112,24 @@ export class MonetizationManager {
 
         if (!sys.isNative) return;
         try {
+            if (testDevices.length > 0) {
+                const payload = JSON.stringify(testDevices);
+                if (sys.os === sys.OS.ANDROID) {
+                    native.reflection.callStaticMethod(
+                        MonetizationManager.ANDROID_BRIDGE,
+                        'setTestDeviceIdentifiers',
+                        '(Ljava/lang/String;)V',
+                        payload,
+                    );
+                } else if (sys.os === sys.OS.IOS) {
+                    native.reflection.callStaticMethod(
+                        MonetizationManager.IOS_BRIDGE,
+                        'setTestDeviceIdentifiers:',
+                        payload,
+                    );
+                }
+            }
+
             if (sys.os === sys.OS.ANDROID) {
                 native.reflection.callStaticMethod(
                     MonetizationManager.ANDROID_BRIDGE,
@@ -107,31 +158,75 @@ export class MonetizationManager {
         this.initAdMob();
     }
 
-    /** Open Google UMP Privacy Options form (required for EEA/UK users in Settings). */
+    /**
+     * Queries Google UMP's privacyOptionsRequirementStatus == REQUIRED via the native bridge.
+     * Always returns false on web/mini-games or if native bridge is unavailable.
+     */
+    public isPrivacyOptionsRequired(): boolean {
+        return shouldShowAdPrivacyButton(sys.isNative, sys.os, () => {
+            if (sys.os === sys.OS.ANDROID) {
+                return Boolean(
+                    native.reflection.callStaticMethod(
+                        MonetizationManager.ANDROID_BRIDGE,
+                        'isPrivacyOptionsRequired',
+                        '()Z',
+                    ),
+                );
+            }
+            if (sys.os === sys.OS.IOS) {
+                return Boolean(
+                    (native.reflection.callStaticMethod as (...args: unknown[]) => unknown)(
+                        MonetizationManager.IOS_BRIDGE,
+                        'isPrivacyOptionsRequired',
+                    ),
+                );
+            }
+            return false;
+        });
+    }
+
+    /**
+     * Open Google UMP Privacy Options form (for EEA/UK users in Settings).
+     * Never falls back to openPrivacyPolicy().
+     */
     public showPrivacyOptions(): void {
-        this.trackEvent('admob_privacy_options');
-        if (sys.isNative) {
-            try {
+        resolvePrivacyAction('ad_privacy', {
+            isNative: sys.isNative,
+            os: sys.os,
+            showNativePrivacyOptions: () => {
                 if (sys.os === sys.OS.ANDROID) {
-                    native.reflection.callStaticMethod(MonetizationManager.ANDROID_BRIDGE, 'showPrivacyOptions', '()V');
-                    return;
-                } else if (sys.os === sys.OS.IOS) {
+                    native.reflection.callStaticMethod(
+                        MonetizationManager.ANDROID_BRIDGE,
+                        'showPrivacyOptions',
+                        '()V',
+                    );
+                    return true;
+                }
+                if (sys.os === sys.OS.IOS) {
                     (native.reflection.callStaticMethod as (...args: unknown[]) => unknown)(
                         MonetizationManager.IOS_BRIDGE,
                         'showPrivacyOptions',
                     );
-                    return;
+                    return true;
                 }
-            } catch {
-                // Fall through to privacy URL
-            }
-        }
-        this.openPrivacyPolicy();
+                return false;
+            },
+            onTrack: (event, params) => this.trackEvent(event, params),
+            onError: (reason, err) => {
+                console.warn('[AdMob] Ad privacy options unavailable:', reason, err ?? '');
+                this._toastCallback?.('Ad privacy options are currently unavailable.');
+            },
+        });
     }
 
     public openPrivacyPolicy(): void {
-        this.trackEvent('open_privacy_policy');
-        sys.openURL(MonetizationManager.PRIVACY_POLICY_URL);
+        resolvePrivacyAction('privacy_policy', {
+            isNative: sys.isNative,
+            os: sys.os,
+            openUrl: (url) => sys.openURL(url),
+            showNativePrivacyOptions: () => false,
+            onTrack: (event, params) => this.trackEvent(event, params),
+        });
         if (!sys.isNative) {
             this._toastCallback?.('Opened Privacy Policy');
         }
@@ -144,13 +239,17 @@ export class MonetizationManager {
     }
 
     public trackEvent(eventName: string, params: Record<string, string | number | boolean> = {}): void {
-        console.log('[Analytics]', JSON.stringify({
-            event: eventName,
-            platform: sys.os,
-            level: DataManager.ins.level,
-            theme: DataManager.ins.activeTheme,
-            ...params,
-        }));
+        const payload = buildAnalyticsEvent(
+            eventName,
+            {
+                platform: sys.os,
+                level: DataManager.ins.level,
+                theme: DataManager.ins.activeTheme,
+                appVersion: MonetizationManager.APP_VERSION,
+            },
+            params,
+        );
+        console.log('[Analytics]', JSON.stringify(payload));
     }
 
     /** Show Rewarded Video Ad via RewardedAdService. Grants reward ONLY upon completion. */
@@ -160,7 +259,13 @@ export class MonetizationManager {
         onFailed?: () => void,
     ): void {
         this.initAdMob();
-        this.trackEvent('ad_rewarded_request', { placement });
+        if (RewardedAdService.isShowing) {
+            this.trackEvent('ad_rewarded_ignored_busy', { placement });
+            onFailed?.();
+            return;
+        }
+
+        this.trackEvent('ad_rewarded_request', { placement, loadState: this._adLoadState });
 
         void RewardedAdService.show(placement).then((res) => {
             if (res.rewarded) {
@@ -175,33 +280,97 @@ export class MonetizationManager {
                 return;
             }
 
-            this.trackEvent('admob_rewarded_failed', {
-                placement,
-                reason: res.reason || 'unavailable',
-            });
+            const reason = res.reason || 'unavailable';
+            const failParams: Record<string, string | number | boolean> = { placement, reason };
+            if (res.message) {
+                failParams.message = res.message;
+            }
+            this.trackEvent('ad_rewarded_failed', failParams);
 
-            if (res.reason === 'dismissed') {
-                this._toastCallback?.('Watch the full ad to claim your reward.');
-            } else if (res.reason !== 'busy') {
-                this._toastCallback?.('Ad is loading, please try again shortly.');
+            const feedback = getRewardedAdFeedbackMessage(reason);
+            if (feedback) {
+                this._toastCallback?.(feedback);
             }
             onFailed?.();
         }).catch(() => {
+            const feedback = getRewardedAdFeedbackMessage('error');
+            if (feedback) {
+                this._toastCallback?.(feedback);
+            }
             onFailed?.();
         });
     }
 
     private handleNativeAdEvent(event: AdMobCallbackEvent, detail: string): void {
-        this.trackEvent(`admob_${event}`, { detail });
-        const g = globalThis as Record<string, unknown>;
-        const cb = g.__northendOnRewardedAdResult as ((rewarded: boolean, reason?: string) => void) | undefined;
+        const parsed = parseNativeBridgeDetail(detail);
+        const params: Record<string, string | number | boolean> = {};
+        if (parsed.placement !== undefined) params.placement = parsed.placement;
+        if (parsed.reason !== undefined) params.reason = parsed.reason;
+        if (parsed.code !== undefined) params.code = parsed.code;
+        if (parsed.message !== undefined) params.message = parsed.message;
+        if (parsed.attempt !== undefined) params.attempt = parsed.attempt;
+        if (parsed.delaySec !== undefined) params.delaySec = parsed.delaySec;
+        if (parsed.status !== undefined) params.status = parsed.status;
+        if (parsed.privacyRequired !== undefined) params.privacyRequired = parsed.privacyRequired;
+        if (parsed.canRequestAds !== undefined) params.canRequestAds = parsed.canRequestAds;
+        if (parsed.willRetry !== undefined) params.willRetry = parsed.willRetry;
+        if (Object.keys(params).length === 0 && detail) {
+            params.detail = detail;
+        }
 
-        if (event === 'rewarded_complete') {
-            cb?.(true, 'completed');
-        } else if (event === 'rewarded_dismissed') {
-            cb?.(false, 'dismissed');
-        } else if (event === 'rewarded_failed') {
-            cb?.(false, 'unavailable');
+        this.trackEvent(`admob_${event}`, params);
+
+        const g = globalThis as Record<string, unknown>;
+        const onResult = g.__northendOnRewardedAdResult as
+            | ((rewarded: boolean, reason?: string, message?: string) => void)
+            | undefined;
+        const onProgress = g.__northendOnRewardedAdProgress as ((stage: string) => void) | undefined;
+
+        switch (event) {
+            case 'att_status':
+                break;
+            case 'consent_updated':
+                this._privacyStateListener?.();
+                break;
+            case 'sdk_ready':
+                break;
+            case 'rewarded_loading':
+                this._adLoadState = 'loading';
+                break;
+            case 'rewarded_loaded':
+                this._adLoadState = 'ready';
+                break;
+            case 'rewarded_load_failed':
+                this._adLoadState = parsed.willRetry ? 'retrying' : 'unavailable';
+                break;
+            case 'rewarded_opened':
+                onProgress?.('opened');
+                break;
+            case 'rewarded_earned':
+                break;
+            case 'rewarded_complete':
+                this._adLoadState = 'idle';
+                onResult?.(true, 'completed', parsed.message);
+                break;
+            case 'rewarded_dismissed':
+                this._adLoadState = 'idle';
+                onResult?.(false, 'dismissed', parsed.message);
+                break;
+            case 'rewarded_failed': {
+                const reason = parsed.reason || 'unavailable';
+                if (reason !== 'busy') {
+                    onResult?.(false, reason, parsed.message);
+                }
+                break;
+            }
+            case 'privacy_options_closed':
+                this._privacyStateListener?.();
+                break;
+            case 'privacy_options_failed':
+                console.warn('[AdMob] Privacy options failed:', parsed.reason || parsed.message || detail);
+                this._toastCallback?.('Ad privacy options are currently unavailable.');
+                this._privacyStateListener?.();
+                break;
         }
     }
 }

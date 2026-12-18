@@ -211,11 +211,7 @@ fi
 cp "$BRIDGE_SRC/AdMobBridge.mm" "$BRIDGE_SRC/AdMobBridge.h" "$TEMPLATE_IOS/"
 
 cocos_build
-if [[ -f "$ROOT/../shared/build-tools/apply_brand_splash.py" ]]; then
-	python3 "$ROOT/../shared/build-tools/apply_brand_splash.py" "$ROOT"
-else
-	python3 "$ROOT/tools/apply_brand_splash_ci.py" "$ROOT"
-fi
+python3 "$ROOT/tools/apply_brand_splash_ci.py" "$ROOT"
 
 # Shared plist helpers.
 plist_set() {
@@ -231,12 +227,57 @@ apply_portrait_fullscreen() {
 	/usr/libexec/PlistBuddy -c "Set :UIRequiresFullScreen true" "$plist" 2>/dev/null \
 		|| /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$plist"
 }
+inject_test_device_ids() {
+	local plist="$1"
+	[[ -f "$plist" ]] || return 0
+	/usr/libexec/PlistBuddy -c "Delete :AdMobTestDeviceIdentifiers" "$plist" 2>/dev/null || true
+	if [[ -z "${ADMOB_TEST_DEVICE_IDS:-}" ]]; then
+		return 0
+	fi
+	python3 - "$plist" "$ADMOB_TEST_DEVICE_IDS" <<'PY'
+import json, plistlib, sys
+
+plist_path, raw = sys.argv[1], sys.argv[2].strip()
+if not raw:
+    sys.exit(0)
+
+candidates = []
+if raw.startswith("["):
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            candidates = [str(x) for x in parsed]
+    except Exception:
+        candidates = raw.split(",")
+else:
+    candidates = raw.split(",")
+
+seen = set()
+ids = []
+for item in candidates:
+    val = item.strip()
+    if val and val not in seen:
+        seen.add(val)
+        ids.append(val)
+
+if not ids:
+    sys.exit(0)
+
+with open(plist_path, "rb") as f:
+    data = plistlib.load(f)
+data["AdMobTestDeviceIdentifiers"] = ids
+with open(plist_path, "wb") as f:
+    plistlib.dump(data, f, fmt=plistlib.FMT_XML)
+print(f"Injected {len(ids)} AdMobTestDeviceIdentifiers into {plist_path}")
+PY
+}
 
 if [[ -f "$TEMPLATE_IOS/Info.plist" ]]; then
 	echo "== patch template Info.plist (AdMob, portrait)"
 	plist_set "$TEMPLATE_IOS/Info.plist" GADApplicationIdentifier "$ADMOB_APP_ID"
 	plist_set "$TEMPLATE_IOS/Info.plist" NSUserTrackingUsageDescription "This identifier will be used to deliver personalized ads to you."
 	apply_portrait_fullscreen "$TEMPLATE_IOS/Info.plist"
+	/usr/libexec/PlistBuddy -c "Delete :AdMobTestDeviceIdentifiers" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
 	/usr/libexec/PlistBuddy -c "Delete :UIRequiredDeviceCapabilities:accelerometer" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
 	/usr/libexec/PlistBuddy -c "Delete :UIRequiredDeviceCapabilities:opengles-1" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
 	/usr/libexec/PlistBuddy -c "Set :UIRequiredDeviceCapabilities:arm64 true" "$TEMPLATE_IOS/Info.plist" 2>/dev/null \
@@ -314,6 +355,11 @@ if [[ "$STAGE" == "sim" ]]; then
 		OTHER_LDFLAGS="$IOS_EXTRA_LDFLAGS" \
 		CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
 		PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" build
+	if [[ -n "${ADMOB_TEST_DEVICE_IDS:-}" ]]; then
+		while IFS= read -r built_plist; do
+			inject_test_device_ids "$built_plist"
+		done < <(find "$PROJ_DIR" \( -path '*.app/Info.plist' -o -path '*CMakeFiles*Info.plist' \) -type f 2>/dev/null || true)
+	fi
 	echo
 	echo "STAGE=sim: compile OK (no signing attempted)."
 	exit 0
@@ -364,6 +410,7 @@ pb_set GADApplicationIdentifier "$ADMOB_APP_ID"
 # it terminates the app at launch (TCC).
 pb_set NSUserTrackingUsageDescription "This identifier will be used to deliver personalized ads to you."
 apply_portrait_fullscreen "$INFO_PLIST"
+inject_test_device_ids "$INFO_PLIST"
 echo "Info.plist: $INFO_PLIST"
 
 echo "== export App Store IPA"

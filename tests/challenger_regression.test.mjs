@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -508,5 +509,42 @@ test('Regression: PaintScreen double-claim ad failure resets _isDoublingAd and s
             !/\b(IAPManager|purchaseProduct|buyProduct|removeAds|remove_ads|noAds|StoreKit|BillingClient)\b/i.test(noComments),
             `Banned IAP/paid-ad-removal symbol found in ${path.relative(PROJECT_ROOT, file)}`,
         );
+    }
+});
+
+test('Regression: AdMobBridge.mm guards retryAttempt/preloadToken reset with if (!ins.rewardedLoading) inside showRewarded:', () => {
+    const mmPath = path.join(PROJECT_ROOT, 'native', 'ios', 'admob', 'AdMobBridge.mm');
+    const engineMmPath = path.join(PROJECT_ROOT, 'native', 'engine', 'ios', 'AdMobBridge.mm');
+    const mm = fs.readFileSync(mmPath, 'utf8');
+    const engineMm = fs.readFileSync(engineMmPath, 'utf8');
+    assert.equal(mm, engineMm, 'native/ios/admob/AdMobBridge.mm must match native/engine/ios/AdMobBridge.mm');
+
+    const showRewardedMatch = mm.match(/\+\s*\(void\)showRewarded:\(NSString\s*\*\)placement\s*\{([\s\S]*?)\n\}/);
+    assert.ok(showRewardedMatch, '+[AdMobBridge showRewarded:] body not found');
+    const showBody = showRewardedMatch[1];
+
+    // preloadToken += 1 and retryAttempt = 0 inside showRewarded: must be guarded by if (!ins.rewardedLoading)
+    // so tapping show mid-load cannot invalidate the in-flight preload's retry token.
+    assert.match(
+        showBody,
+        /if\s*\(\s*!ins\.rewardedLoading\s*\)\s*\{[^}]*ins\.retryAttempt\s*=\s*0\s*;[^}]*ins\.preloadToken\s*\+=\s*1\s*;[^}]*\}/,
+        'showRewarded: must guard ins.retryAttempt = 0 and ins.preloadToken += 1 with if (!ins.rewardedLoading)',
+    );
+});
+
+test('Regression: tools/set_versions.py set rejects --build < 1 without mutating release/version.json', () => {
+    const versionPath = path.join(PROJECT_ROOT, 'release', 'version.json');
+    const mmPath = path.join(PROJECT_ROOT, 'assets', 'scripts', 'core', 'MonetizationManager.ts');
+    const beforeVersion = fs.readFileSync(versionPath, 'utf8');
+    const beforeMm = fs.readFileSync(mmPath, 'utf8');
+
+    for (const badBuild of ['0', '-1']) {
+        const res = spawnSync('python3', ['tools/set_versions.py', 'set', '--version', '1.1.0', '--build', badBuild], {
+            cwd: PROJECT_ROOT,
+            encoding: 'utf8',
+        });
+        assert.notEqual(res.status, 0, `set_versions.py set --build ${badBuild} must exit non-zero`);
+        assert.equal(fs.readFileSync(versionPath, 'utf8'), beforeVersion, `set_versions.py must not mutate release/version.json on --build ${badBuild}`);
+        assert.equal(fs.readFileSync(mmPath, 'utf8'), beforeMm, `set_versions.py must not mutate MonetizationManager.ts on --build ${badBuild}`);
     }
 });

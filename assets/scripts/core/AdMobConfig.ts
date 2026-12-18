@@ -1,4 +1,5 @@
 import { sys } from 'cc';
+import { normalizeTestDeviceIdentifiers } from './MonetizationLogic';
 
 export interface PlatformAdUnits {
     appId: string;
@@ -12,6 +13,9 @@ export interface PlatformAdUnits {
 export const ADMOB_CONFIG = {
     USE_TEST_ADS_ANDROID: false,
     USE_TEST_ADS_IOS: false,
+
+    // Strictly empty in source control; QA devices can supply IDs via runtime global or build env.
+    TEST_DEVICE_IDENTIFIERS: [] as readonly string[],
 
     // Official Google AdMob Test IDs (safe for dev & QA devices)
     TEST_ANDROID: {
@@ -36,6 +40,14 @@ export const ADMOB_CONFIG = {
         rewarded: 'ca-app-pub-2271052258925299/1563958447',
     } as PlatformAdUnits,
 };
+
+export function getConfiguredTestDeviceIdentifiers(): string[] {
+    const runtimeIds = (globalThis as Record<string, unknown>).__SCREW_OUT_TEST_DEVICE_IDS__;
+    return normalizeTestDeviceIdentifiers([
+        ...ADMOB_CONFIG.TEST_DEVICE_IDENTIFIERS,
+        ...normalizeTestDeviceIdentifiers(runtimeIds),
+    ]);
+}
 
 export function isAdMobTestMode(): boolean {
     return sys.os === sys.OS.IOS ? ADMOB_CONFIG.USE_TEST_ADS_IOS : ADMOB_CONFIG.USE_TEST_ADS_ANDROID;

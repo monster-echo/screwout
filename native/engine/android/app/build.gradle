@@ -11,14 +11,6 @@ android {
     buildToolsVersion PROP_BUILD_TOOLS_VERSION
     ndkPath PROP_NDK_PATH
     ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
-    ndkVersion PROP_NDK_VERSION
     namespace APPLICATION_ID
 
     compileOptions {
@@ -32,14 +24,9 @@ android {
         targetSdkVersion PROP_TARGET_SDK_VERSION
         versionCode 1
         versionName "1.0.0"
+        manifestPlaceholders = [ADMOB_TEST_DEVICE_IDS: project.findProperty("ADMOB_TEST_DEVICE_IDS") ?: ""]
 
-        packaging {
-        jniLibs {
-            useLegacyPackaging = false
-        }
-    }
-
-    externalNativeBuild {
+        externalNativeBuild {
             cmake {
                 targets "cocos"
                 arguments "-DRES_DIR=${RES_PATH}", "-DANDROID_STL=c++_static", "-DANDROID_TOOLCHAIN=clang", "-DANDROID_ARM_NEON=TRUE", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
@@ -97,14 +84,8 @@ android {
             if (project.hasProperty("RELEASE_STORE_FILE")) {
                 signingConfig signingConfigs.release
             }
-                        
-            packaging {
-        jniLibs {
-            useLegacyPackaging = false
-        }
-    }
 
-    externalNativeBuild {
+            externalNativeBuild {
                 cmake {
                     // switch HIDE_SYMBOLS to OFF to skip compilation flag `-fvisibility=hidden`
                     arguments "-DHIDE_SYMBOLS=ON"
@@ -134,7 +115,7 @@ dependencies {
     implementation project(':libservice')
     implementation project(':libcocos')
     implementation 'com.google.android.gms:play-services-ads:24.4.0'
-    implementation 'com.google.android.ump:user-messaging-platform:3.1.0'
+    implementation 'com.google.android.ump:user-messaging-platform:3.2.0'
     if (Boolean.parseBoolean(PROP_ENABLE_INPUTSDK)) {
         implementation 'com.google.android.libraries.play.games:inputmapping:1.1.0-beta'
         implementation "org.jetbrains.kotlin:kotlin-stdlib:1.4.10"

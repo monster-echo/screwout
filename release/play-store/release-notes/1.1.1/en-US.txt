@@ -1,0 +1,4 @@
+Privacy, Ad Reliability & Polish Update (v1.1.1)
+- Improved Settings privacy controls: dedicated Privacy Policy link and region-aware Ad Privacy options.
+- Enhanced rewarded video reliability, consent flow, and loading feedback on iOS & Android.
+- Stability and performance improvements.

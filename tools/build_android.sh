@@ -121,11 +121,7 @@ if [[ $rc != 36 && $rc != 0 ]]; then
 	echo "Cocos CLI build failed with exit code $rc (36=ok, 32=bad params, 34=build error)" >&2
 	exit 1
 fi
-if [[ -f "$ROOT/../shared/build-tools/apply_brand_splash.py" ]]; then
-	python3 "$ROOT/../shared/build-tools/apply_brand_splash.py" "$ROOT"
-else
-	python3 "$ROOT/tools/apply_brand_splash_ci.py" "$ROOT"
-fi
+python3 "$ROOT/tools/apply_brand_splash_ci.py" "$ROOT"
 if [[ ! -d "$PROJ_DIR" ]]; then
 	echo "No Gradle project at $PROJ_DIR" >&2
 	exit 1
@@ -209,6 +205,12 @@ else
 		"$MAIN_MANIFEST" > "$MAIN_MANIFEST.tmp" && mv "$MAIN_MANIFEST.tmp" "$MAIN_MANIFEST"
 	echo "manifest: AdMob APPLICATION_ID injected"
 fi
+if ! grep -q "com.screwout.ads.TEST_DEVICE_IDENTIFIERS" "$MAIN_MANIFEST"; then
+	META_TEST_LINE="        <meta-data android:name=\"com.screwout.ads.TEST_DEVICE_IDENTIFIERS\" android:value=\"\${ADMOB_TEST_DEVICE_IDS}\" />"
+	awk -v line="$META_TEST_LINE" 'BEGIN{done=0} /com\.google\.android\.gms\.ads\.APPLICATION_ID/{print; if(!done){print line; done=1; next} next} {print}' \
+		"$MAIN_MANIFEST" > "$MAIN_MANIFEST.tmp" && mv "$MAIN_MANIFEST.tmp" "$MAIN_MANIFEST"
+	echo "manifest: TEST_DEVICE_IDENTIFIERS placeholder added"
+fi
 
 # 3. play-services-ads dependency + 16KB page-size flags in app/build.gradle.
 APP_GRADLE="$NATIVE_DIR/app/build.gradle"
@@ -257,15 +259,42 @@ else
 		"$APP_GRADLE" && rm -f "$APP_GRADLE.bak"
 	echo "app/build.gradle: play-services-ads pinned to 24.4.0"
 fi
+if ! grep -q "user-messaging-platform" "$APP_GRADLE"; then
+	sed -i.bak "s|implementation 'com.google.android.gms:play-services-ads:24.4.0'|implementation 'com.google.android.gms:play-services-ads:24.4.0'\n    implementation 'com.google.android.ump:user-messaging-platform:3.2.0'|" \
+		"$APP_GRADLE" && rm -f "$APP_GRADLE.bak"
+	echo "app/build.gradle: user-messaging-platform added"
+fi
+if ! grep -q "ADMOB_TEST_DEVICE_IDS" "$APP_GRADLE"; then
+	python3 - "$APP_GRADLE" <<'PY'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+anchor = "        versionName "
+line = '        manifestPlaceholders = [ADMOB_TEST_DEVICE_IDS: project.findProperty("ADMOB_TEST_DEVICE_IDS") ?: ""]\n'
+lines = src.splitlines(keepends=True)
+out = []
+inserted = False
+for l in lines:
+    out.append(l)
+    if not inserted and l.startswith(anchor):
+        out.append(line)
+        inserted = True
+if inserted:
+    open(p, "w").write("".join(out))
+PY
+	echo "app/build.gradle: manifestPlaceholders ADMOB_TEST_DEVICE_IDS added"
+fi
 
 # AGP 8.7 cross-checks android.ndkVersion against android.ndkPath; declare both.
 NDK_VERSION="$(basename "$ANDROID_NDK")"
 set_prop PROP_NDK_VERSION "$NDK_VERSION"
-sed -i.bak "s|ndkPath PROP_NDK_PATH|ndkPath PROP_NDK_PATH\n    ndkVersion PROP_NDK_VERSION|" "$APP_GRADLE" \
-	&& rm -f "$APP_GRADLE.bak" || true
+if ! grep -q "ndkVersion PROP_NDK_VERSION" "$APP_GRADLE"; then
+	sed -i.bak "s|ndkPath PROP_NDK_PATH|ndkPath PROP_NDK_PATH\n    ndkVersion PROP_NDK_VERSION|" "$APP_GRADLE" \
+		&& rm -f "$APP_GRADLE.bak" || true
+fi
 echo "app/build.gradle: ndkVersion $NDK_VERSION"
 
-# 4. Hook attachActivity into AppActivity.onCreate.
+# 4. Hook attachActivity / onResume / detachActivity into AppActivity.
 APP_ACTIVITY="$(find "$NATIVE_DIR/app/src" -name "AppActivity.java" -print -quit)"
 if [[ -z "$APP_ACTIVITY" ]]; then
 	echo "AppActivity.java not found under $NATIVE_DIR/app/src" >&2
@@ -286,6 +315,38 @@ for line in lines:
 open(p, "w").write("".join(out))
 PY
 	echo "AppActivity: AdMobBridge.attachActivity hooked"
+fi
+if ! grep -q "AdMobBridge.onResume" "$APP_ACTIVITY"; then
+	python3 - "$APP_ACTIVITY" <<'PY'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+hook = "        com.screwout.ads.AdMobBridge.onResume(this);\n"
+lines = src.splitlines(keepends=True)
+out = []
+for line in lines:
+    out.append(line)
+    if "super.onResume(" in line:
+        out.append(hook)
+open(p, "w").write("".join(out))
+PY
+	echo "AppActivity: AdMobBridge.onResume hooked"
+fi
+if ! grep -q "AdMobBridge.detachActivity" "$APP_ACTIVITY"; then
+	python3 - "$APP_ACTIVITY" <<'PY'
+import sys
+p = sys.argv[1]
+src = open(p).read()
+hook = "        if (isFinishing() || isTaskRoot()) {\n            com.screwout.ads.AdMobBridge.detachActivity(this);\n        }\n"
+lines = src.splitlines(keepends=True)
+out = []
+for line in lines:
+    out.append(line)
+    if "super.onDestroy(" in line:
+        out.append(hook)
+open(p, "w").write("".join(out))
+PY
+	echo "AppActivity: AdMobBridge.detachActivity hooked"
 fi
 
 # 5. Version code/name in the generated defaultConfig. BSD sed has no \+.
@@ -344,8 +405,13 @@ echo "JAVA_HOME: ${JAVA_HOME:-<ambient>}"
 echo "== gradle $STAGE build"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
+GRADLE_EXTRA_ARGS=()
+if [[ -n "${ADMOB_TEST_DEVICE_IDS:-}" ]]; then
+	GRADLE_EXTRA_ARGS+=("-PADMOB_TEST_DEVICE_IDS=${ADMOB_TEST_DEVICE_IDS}")
+	echo "gradle: injecting ADMOB_TEST_DEVICE_IDS manifest placeholder"
+fi
 if [[ "$STAGE" == "debug" ]]; then
-	(cd "$PROJ_DIR" && "$GRADLE" assembleDebug --no-daemon)
+	(cd "$PROJ_DIR" && "$GRADLE" assembleDebug --no-daemon ${GRADLE_EXTRA_ARGS[@]+"${GRADLE_EXTRA_ARGS[@]}"})
 	APK="$(find "$PROJ_DIR" -path '*/outputs/apk/debug/*.apk' -print -quit)"
 	if [[ -z "$APK" ]]; then
 		echo "assembleDebug produced no APK" >&2
@@ -364,7 +430,8 @@ fi
 	-Pandroid.injected.signing.store.file="$KEYSTORE" \
 	-Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
 	-Pandroid.injected.signing.key.alias="$KEYSTORE_USER" \
-	-Pandroid.injected.signing.key.password="$KEY_PASS")
+	-Pandroid.injected.signing.key.password="$KEY_PASS" \
+	${GRADLE_EXTRA_ARGS[@]+"${GRADLE_EXTRA_ARGS[@]}"})
 
 AAB="$(find "$PROJ_DIR" -path '*/outputs/bundle/release/*.aab' -print -quit)"
 if [[ -z "$AAB" ]]; then
@@ -375,7 +442,7 @@ cp "$AAB" "$OUT_DIR/$APP_NAME-release.aab"
 
 echo "== verify versionCode"
 AAPT2="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}" \
-	-build-tools -name aapt2 -type f -print 2>/dev/null | sort -V | tail -1 || true)"
+	-path '*/build-tools/*' -name aapt2 -type f -print 2>/dev/null | sort -V | tail -1 || true)"
 if [[ -n "$AAPT2" ]]; then
 	CODE="$("$AAPT2" dump badging "$OUT_DIR/$APP_NAME-release.aab" 2>/dev/null \
 		| head -1 | sed -n 's/.*versionCode=.\([0-9]*\).*/\1/p')"

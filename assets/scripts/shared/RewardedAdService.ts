@@ -14,15 +14,29 @@ export interface RewardedAdConfig {
     iosBridgeClass?: string;
     /** Native Android Java bridge class path (default 'com/cocos/game/AdMobBridge'). */
     androidBridgeClass?: string;
-    /** Timeout in ms before aborting a stuck ad request (default 20000). */
+    /** Legacy timeout fallback in ms before aborting a stuck ad handshake (default 15000). */
     timeoutMs?: number;
+    /** Phase 1 native present handshake timeout in ms (default 15000). */
+    presentTimeoutMs?: number;
+    /** Phase 2 active ad presentation safety timeout in ms after 'opened' (default 120000). */
+    adSessionTimeoutMs?: number;
     /** Whether Web preview grants reward in mock mode (default true). */
     webMockGrantReward?: boolean;
 }
 
 export interface RewardedAdResult {
     rewarded: boolean;
-    reason?: 'completed' | 'dismissed' | 'busy' | 'unavailable' | 'timeout' | 'error';
+    reason?:
+        | 'completed'
+        | 'dismissed'
+        | 'busy'
+        | 'loading'
+        | 'consent_required'
+        | 'not_ready'
+        | 'unavailable'
+        | 'present_failed'
+        | 'timeout'
+        | 'error';
     message?: string;
 }
 
@@ -52,7 +66,8 @@ export class RewardedAdService {
     private static _cfg: RewardedAdConfig = {};
     private static _showing = false;
     private static _pendingResolve: ((res: RewardedAdResult) => void) | null = null;
-    private static _pendingTimer: ReturnType<typeof setTimeout> | null = null;
+    private static _presentTimer: ReturnType<typeof setTimeout> | null = null;
+    private static _sessionTimer: ReturnType<typeof setTimeout> | null = null;
     private static _miniAd: MiniGameAd | null = null;
 
     public static get isShowing(): boolean {
@@ -62,13 +77,19 @@ export class RewardedAdService {
     public static init(cfg: RewardedAdConfig): void {
         RewardedAdService._cfg = { ...cfg };
 
-        // Expose global callback hook for native iOS/Android bridges
+        // Expose global callback hooks for native iOS/Android bridges
         const g = globalThis as Record<string, unknown>;
-        g.__northendOnRewardedAdResult = (rewarded: boolean, reason?: string) => {
+        g.__northendOnRewardedAdResult = (rewarded: boolean, reason?: string, message?: string) => {
             RewardedAdService.finishNative({
                 rewarded: Boolean(rewarded),
                 reason: (reason as RewardedAdResult['reason']) || (rewarded ? 'completed' : 'dismissed'),
+                ...(message ? { message } : {}),
             });
+        };
+        g.__northendOnRewardedAdProgress = (stage: string) => {
+            if (stage === 'opened') {
+                RewardedAdService.handleNativeAdOpened();
+            }
         };
     }
 
@@ -150,14 +171,44 @@ export class RewardedAdService {
         });
     }
 
+    private static handleNativeAdOpened(): void {
+        if (!RewardedAdService._pendingResolve) return;
+        if (RewardedAdService._presentTimer) {
+            clearTimeout(RewardedAdService._presentTimer);
+            RewardedAdService._presentTimer = null;
+        }
+        if (!RewardedAdService._sessionTimer) {
+            const adSessionTimeoutMs = RewardedAdService._cfg.adSessionTimeoutMs ?? 120000;
+            RewardedAdService._sessionTimer = setTimeout(() => {
+                RewardedAdService.finishNative({
+                    rewarded: false,
+                    reason: 'timeout',
+                });
+            }, adSessionTimeoutMs);
+        }
+    }
+
     private static async showNativeAd(placement: string): Promise<RewardedAdResult> {
-        const timeoutMs = RewardedAdService._cfg.timeoutMs ?? 20000;
+        const presentTimeoutMs = RewardedAdService._cfg.presentTimeoutMs
+            ?? RewardedAdService._cfg.timeoutMs
+            ?? 15000;
 
         return await new Promise<RewardedAdResult>((resolve) => {
+            if (RewardedAdService._presentTimer) {
+                clearTimeout(RewardedAdService._presentTimer);
+                RewardedAdService._presentTimer = null;
+            }
+            if (RewardedAdService._sessionTimer) {
+                clearTimeout(RewardedAdService._sessionTimer);
+                RewardedAdService._sessionTimer = null;
+            }
             RewardedAdService._pendingResolve = resolve;
-            RewardedAdService._pendingTimer = setTimeout(() => {
-                RewardedAdService.finishNative({ rewarded: false, reason: 'timeout' });
-            }, timeoutMs);
+            RewardedAdService._presentTimer = setTimeout(() => {
+                RewardedAdService.finishNative({
+                    rewarded: false,
+                    reason: 'timeout',
+                });
+            }, presentTimeoutMs);
 
             try {
                 if (sys.os === sys.OS.IOS) {
@@ -180,9 +231,13 @@ export class RewardedAdService {
     }
 
     private static finishNative(result: RewardedAdResult): void {
-        if (RewardedAdService._pendingTimer) {
-            clearTimeout(RewardedAdService._pendingTimer);
-            RewardedAdService._pendingTimer = null;
+        if (RewardedAdService._presentTimer) {
+            clearTimeout(RewardedAdService._presentTimer);
+            RewardedAdService._presentTimer = null;
+        }
+        if (RewardedAdService._sessionTimer) {
+            clearTimeout(RewardedAdService._sessionTimer);
+            RewardedAdService._sessionTimer = null;
         }
         const resolve = RewardedAdService._pendingResolve;
         RewardedAdService._pendingResolve = null;
