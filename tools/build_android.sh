@@ -441,19 +441,17 @@ fi
 cp "$AAB" "$OUT_DIR/$APP_NAME-release.aab"
 
 echo "== verify versionCode"
-AAPT2="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}" \
-	-path '*/build-tools/*' -name aapt2 -type f -print 2>/dev/null | sort -V | tail -1 || true)"
-if [[ -n "$AAPT2" ]]; then
-	CODE="$("$AAPT2" dump badging "$OUT_DIR/$APP_NAME-release.aab" 2>/dev/null \
-		| head -1 | sed -n 's/.*versionCode=.\([0-9]*\).*/\1/p')"
+MERGED_MANIFEST="$(find "$PROJ_DIR" -path '*/intermediates/merged_manifest/release/*/AndroidManifest.xml' -print -quit || true)"
+if [[ -n "$MERGED_MANIFEST" ]]; then
+	CODE="$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' "$MERGED_MANIFEST" | head -1)"
 	if [[ "$CODE" == "$BUILD" ]]; then
-		echo "versionCode $CODE matches build $BUILD"
+		echo "versionCode $CODE matches build $BUILD (merged release manifest)"
 	else
-		echo "versionCode mismatch: AAB says '$CODE', expected '$BUILD'" >&2
+		echo "versionCode mismatch: merged manifest says '$CODE', expected '$BUILD'" >&2
 		exit 1
 	fi
 else
-	echo "::warning::aapt2 not found; skipped the versionCode check"
+	echo "::warning::merged release manifest not found; skipped versionCode check"
 fi
 
 echo
