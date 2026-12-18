@@ -211,7 +211,11 @@ fi
 cp "$BRIDGE_SRC/AdMobBridge.mm" "$BRIDGE_SRC/AdMobBridge.h" "$TEMPLATE_IOS/"
 
 cocos_build
-python3 "$ROOT/../shared/build-tools/apply_brand_splash.py" "$ROOT"
+if [[ -f "$ROOT/../shared/build-tools/apply_brand_splash.py" ]]; then
+	python3 "$ROOT/../shared/build-tools/apply_brand_splash.py" "$ROOT"
+else
+	python3 "$ROOT/tools/apply_brand_splash_ci.py" "$ROOT"
+fi
 
 # Shared plist helpers.
 plist_set() {
