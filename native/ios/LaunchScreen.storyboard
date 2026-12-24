@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="13196" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
+    <device id="retina5_9" orientation="portrait">
+        <adaptation id="fullscreen"/>
+    </device>
+    <dependencies>
+        <deployment version="2048" identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="13173"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <!--View Controller-->
+        <scene sceneID="EHf-IW-A2E">
+            <objects>
+                <viewController id="01J-lp-oVM" sceneMemberID="viewController">
+                    <layoutGuides>
+                        <viewControllerLayoutGuide type="top" id="fm7-M6-edp"/>
+                        <viewControllerLayoutGuide type="bottom" id="uRH-d6-mvd"/>
+                    </layoutGuides>
+                    <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
+                        <rect key="frame" x="0.0" y="0.0" width="375" height="812"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleAspectFit" insetsLayoutMarginsFromSafeArea="NO" image="LaunchScreenBackground.png" translatesAutoresizingMaskIntoConstraints="NO" id="YCC-wj-Gww" userLabel="Game logo">
+                                <rect key="frame" x="60" y="279" width="255" height="254"/>
+                            </imageView>
+                        </subviews>
+                        <color key="backgroundColor" red="1" green="0.929" blue="0.953" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="YCC-wj-Gww" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="Naz-ae-jWI"/>
+                            <constraint firstItem="YCC-wj-Gww" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="myj-85-hk9"/>
+                            <constraint firstItem="YCC-wj-Gww" firstAttribute="width" secondItem="Ze5-6b-2t3" secondAttribute="width" multiplier="0.68" id="qOq-Cg-doS"/>
+                            <constraint firstItem="YCC-wj-Gww" firstAttribute="height" secondItem="Ze5-6b-2t3" secondAttribute="height" multiplier="0.313" id="xL7-Fo-4bl"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="50.399999999999999" y="373.15270935960592"/>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchScreenBackground.png" width="980" height="746"/>
+    </resources>
+</document>

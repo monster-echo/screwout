@@ -132,6 +132,10 @@ def main() -> int:
                 if os.path.isfile(sp):
                     shutil.copy2(sp, os.path.join(dst_ios, fn))
 
+        storyboard = os.path.join(root, "native", "ios", "LaunchScreen.storyboard")
+        if os.path.isfile(storyboard) and os.path.isdir(os.path.join(dst_ios, "Base.lproj")):
+            shutil.copy2(storyboard, os.path.join(dst_ios, "Base.lproj", "LaunchScreen.storyboard"))
+
     # Patch build*/**/settings*.json (skipping proj/, .app/, .xcarchive/, /intermediates/)
     bg_norm = hex_to_rgba_norm(bg_hex)
     candidates: List[str] = []

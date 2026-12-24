@@ -25,6 +25,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+bash "$ROOT/tools/sync_game_brand.sh" ios
+
 if [[ -f "$ROOT/release.env" ]]; then
 	# shellcheck disable=SC1091
 	source "$ROOT/release.env"
@@ -46,10 +48,7 @@ else
 	ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~1755530130}"
 fi
 PRIVACY="$ROOT/tools/ios/PrivacyInfo.xcprivacy"
-DEFAULT_ICON="$ROOT/store_assets/ios/AppIcon_1024x1024.png"
-if [[ ! -f "$DEFAULT_ICON" && -f "$ROOT/settings/app_icon_1024.png" ]]; then
-	DEFAULT_ICON="$ROOT/settings/app_icon_1024.png"
-fi
+DEFAULT_ICON="$ROOT/settings/app_icon_1024.png"
 ICON_SRC="${ICON_SRC:-$DEFAULT_ICON}"
 # Cocos 3.8.6 defaults to iOS 12.0; modern Xcode (26+) refuses anything
 # below 15.0.
@@ -452,6 +451,9 @@ mkdir -p "$STAGE_DIR"
 unzip -q "$IPA" -d "$STAGE_DIR"
 APP_BUNDLE="$(find "$STAGE_DIR" -maxdepth 2 -name '*.app' -type d -print -quit)"
 cp "$PRIVACY" "$APP_BUNDLE/PrivacyInfo.xcprivacy"
+# This app saves progress locally. Google SDKs declare their own collection.
+# Check the final bundle before signing, including the SDK manifests.
+python3 "$ROOT/tools/ios/verify_privacy.py" "$APP_BUNDLE"
 
 # Cocos writes accelerometer/opengles-1 into UIRequiredDeviceCapabilities;
 # Apple's upload validation rejects accelerometer for visionOS compat.

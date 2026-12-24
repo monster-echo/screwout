@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      ios_only:
+        description: Build iOS only, leaving Play and App Store metadata untouched
+        type: boolean
+        default: false
       android_only:
         description: Build Android only and skip all Apple jobs
         type: boolean
@@ -46,6 +50,7 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
   android:
+    if: ${{ !inputs.ios_only }}
     name: Android AAB -> Play internal
     needs: versions
     runs-on: macos-latest
@@ -310,7 +315,7 @@ jobs:
             --apiKey "$APPSTORE_KEY_ID" --apiIssuer "$APPSTORE_ISSUER" --output-format json
 
       - name: Attach What's New to the App Store version
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && !inputs.ios_only }}
         continue-on-error: true   # versions resubmitted after rejection lock whatsNew via API
         run: |
           python3 -m pip install --quiet --break-system-packages 'PyJWT[crypto]' \
