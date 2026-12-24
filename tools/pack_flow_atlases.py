@@ -1647,55 +1647,8 @@ def build_brand_and_backgrounds():
     STORE_ANDROID.mkdir(parents=True, exist_ok=True)
     shutil.copy2(play_icon_brand, STORE_ANDROID / "PlayIcon_512x512.png")
 
-    # Adaptive Icon fg (432x432 RGBA with opaque bbox strictly within 58%-66% = 74..358px, i.e., ~270x270 centered = 62.5%)
-    fg_raw = Image.open(RAW / "icons" / "AdaptiveIcon_fg_raw.jpg")
-    fg_clean = extract_clean_rgba(fg_raw, None, tol_bg=28.0, check_holes=False)
-    fg_432 = fit_to_box(fg_clean, 432, 432, pad=82)  # 432 - 164 = 268px => 62.0% safe zone!
-    fg_brand = STORE_BRAND / "icons" / "AdaptiveIcon_fg_432.png"
-    fg_432.save(fg_brand, "PNG")
-    shutil.copy2(fg_brand, STORE_ANDROID / "AdaptiveIcon_fg_432.png")
-
-    # Adaptive Icon bg (432x432 warm pastel rose-strawberry solid/soft gradient RGB)
-    bg_432 = Image.new("RGB", (432, 432), (255, 224, 235))
-    bg_brand = STORE_BRAND / "icons" / "AdaptiveIcon_bg_432.png"
-    bg_432.save(bg_brand, "PNG")
-    shutil.copy2(bg_brand, STORE_ANDROID / "AdaptiveIcon_bg_432.png")
-
-    # Android Adaptive Icon XMLs + mipmap density foregrounds
-    (ANDROID_RES / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
-    (ANDROID_RES / "values").mkdir(parents=True, exist_ok=True)
-    adaptive_xml = """<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-</adaptive-icon>
-"""
-    (ANDROID_RES / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
-    (ANDROID_RES / "mipmap-anydpi-v26" / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
-    bg_xml = """<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="ic_launcher_background">#FFE0EB</color>
-</resources>
-"""
-    (ANDROID_RES / "values" / "ic_launcher_background.xml").write_text(bg_xml, encoding="utf-8")
-
-    # Composite legacy ic_launcher.png + foreground per density
-    comp_432 = bg_432.convert("RGBA")
-    comp_432.alpha_composite(fg_432)
-    comp_432_rgb = comp_432.convert("RGB")
-    densities = [
-        ("mipmap-xxxhdpi", 432, 192),
-        ("mipmap-xxhdpi", 324, 144),
-        ("mipmap-xhdpi", 216, 96),
-        ("mipmap-hdpi", 162, 72),
-        ("mipmap-mdpi", 108, 48),
-    ]
-    for mdir, fg_sz, leg_sz in densities:
-        d = ANDROID_RES / mdir
-        d.mkdir(parents=True, exist_ok=True)
-        fg_432.resize((fg_sz, fg_sz), Image.Resampling.LANCZOS).save(d / "ic_launcher_foreground.png", "PNG")
-        comp_432_rgb.resize((leg_sz, leg_sz), Image.Resampling.LANCZOS).save(d / "ic_launcher.png", "PNG")
-        comp_432_rgb.resize((leg_sz, leg_sz), Image.Resampling.LANCZOS).save(d / "ic_launcher_round.png", "PNG")
+    # Use the same illustration on Android, iOS and Play.
+    subprocess.run(["bash", "tools/build_launcher_icons.sh"], check=True, cwd=STORE_BRAND.parents[1])
 
     # 4. Covers & Promos
     cover_crop_resize(RAW / "covers" / "FeatureGraphic_raw.jpg", STORE_BRAND / "covers" / "FeatureGraphic_1024x500.png", 1024, 500, "RGB")

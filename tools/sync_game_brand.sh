@@ -9,7 +9,7 @@ sync_file() {
   if ! cmp -s "$1" "$2"; then cp "$1" "$2"; fi
 }
 sync_file "$logo" settings/splash_logo.png
-# Android uses the in-game logo and native Android resources only.
+bash tools/build_launcher_icons.sh
 if [[ "${1:-}" == android ]]; then exit 0; fi
 if [[ -d "$package" ]]; then
   sync_file "$package/apple/AppIcon_1024x1024.png" "$icon"
