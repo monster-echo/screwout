@@ -56,6 +56,8 @@ public class AdMobBridge {
     private static boolean sInitRequested = false;
     private static volatile boolean sConsentInFlight = false;
     private static volatile boolean sPrivacyOptionsRequired = false;
+    // No age screen. Treat every request as child-directed, including unknown ages.
+    private static boolean sFamilySettingsApplied = false;
     private static boolean sMobileAdsInitialized = false;
     private static boolean sMobileAdsInitializing = false;
     private static RewardedAd sRewardedAd = null;
@@ -160,6 +162,18 @@ public class AdMobBridge {
             if (uiAct == null) {
                 return;
             }
+            if (!sFamilySettingsApplied) {
+                try {
+                    MobileAds.setRequestConfiguration(MobileAds.getRequestConfiguration().toBuilder()
+                            .setTagForChildDirectedTreatment(RequestConfiguration.TAG_FOR_CHILD_DIRECTED_TREATMENT_TRUE)
+                            .setMaxAdContentRating(RequestConfiguration.MAX_AD_CONTENT_RATING_G)
+                            .build());
+                    sFamilySettingsApplied = true;
+                } catch (RuntimeException error) {
+                    Log.e(TAG, "Failed to apply family ad settings. Ads disabled.", error);
+                    return;
+                }
+            }
             applyTestDeviceIdsIfAny();
 
             if (sInitRequested) {
@@ -211,7 +225,7 @@ public class AdMobBridge {
 
         sConsentInFlight = true;
         final ConsentRequestParameters params = new ConsentRequestParameters.Builder()
-                .setTagForUnderAgeOfConsent(false)
+                .setTagForUnderAgeOfConsent(true)
                 .build();
         sConsentInfo = UserMessagingPlatform.getConsentInformation(safeAct);
         updatePrivacyOptionsRequired();
@@ -284,7 +298,7 @@ public class AdMobBridge {
     }
 
     private static void startMobileAdsSdk(final Activity act) {
-        if (sMobileAdsInitialized || sMobileAdsInitializing) {
+        if (!sFamilySettingsApplied || sMobileAdsInitialized || sMobileAdsInitializing) {
             return;
         }
         if (act == null || act.isFinishing() || act.isDestroyed()) {
@@ -318,7 +332,7 @@ public class AdMobBridge {
         if (sRewardedLoading || sRewardedAd != null || sRewardedUnitId.isEmpty()) {
             return;
         }
-        if (sConsentInfo != null && !sConsentInfo.canRequestAds()) {
+        if (!sFamilySettingsApplied || !sMobileAdsInitialized || sConsentInfo == null || !sConsentInfo.canRequestAds()) {
             return;
         }
 

@@ -1,0 +1,1 @@
+A new cookie-themed launch screen and updated Android libraries. Rewarded video requests now use family-friendly ad settings.

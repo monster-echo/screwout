@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      android_only:
+        description: Build Android only and skip all Apple jobs
+        type: boolean
+        default: false
       dry_run:
         description: Build debug/unsigned packages without signing or store upload
         type: boolean
@@ -176,6 +180,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/screwout-release.keystore"
 
   ios:
+    if: ${{ !inputs.android_only }}
     name: iOS IPA -> TestFlight
     needs: versions
     runs-on: macos-latest

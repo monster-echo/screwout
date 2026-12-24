@@ -60,7 +60,7 @@ function readRequired(relPath) {
 
 function checkSelfContainedRepo() {
     console.log('\n=== [1c. Self-Contained Repo Check] ===');
-    const scanDirs = ['assets', 'native', 'tools', 'tests', '.github'];
+    const scanDirs = ['assets', 'native', 'tools', 'tests', 'extensions', '.github'];
     const forbiddenRelShared = ['..', 'shared', ''].join('/');
     const forbiddenSharedTools = ['shared', 'build-tools'].join('/');
     const violations = [];

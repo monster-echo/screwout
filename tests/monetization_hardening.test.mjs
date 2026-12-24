@@ -533,3 +533,14 @@ test('R4: Zero external shared-dir references, zero banned monetization/ad symbo
         );
     }
 });
+
+test('Android applies family-safe request settings before initialization and requires consent before load', () => {
+    const src = readRepoFile('native/android/admob/AdMobBridge.java');
+    assert.match(src, /setTagForUnderAgeOfConsent\(true\)/);
+    assert.doesNotMatch(src, /setTagForUnderAgeOfConsent\(false\)/);
+    assert.match(src, /setTagForChildDirectedTreatment\(RequestConfiguration.TAG_FOR_CHILD_DIRECTED_TREATMENT_TRUE\)/);
+    assert.match(src, /setMaxAdContentRating\(RequestConfiguration.MAX_AD_CONTENT_RATING_G\)/);
+    assert.ok(src.indexOf('sFamilySettingsApplied = true;') < src.indexOf('startMobileAdsSdk(uiAct)'));
+    assert.match(src, /if \(!sFamilySettingsApplied \|\| sMobileAdsInitialized \|\| sMobileAdsInitializing\)/);
+    assert.match(src, /if \(!sFamilySettingsApplied \|\| !sMobileAdsInitialized \|\| sConsentInfo == null \|\| !sConsentInfo.canRequestAds\(\)\)/);
+});

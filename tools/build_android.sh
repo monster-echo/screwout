@@ -20,6 +20,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+bash "$ROOT/tools/sync_game_brand.sh" android
+
 if [[ -f "$ROOT/release.env" ]]; then
 	# shellcheck disable=SC1091
 	source "$ROOT/release.env"
@@ -187,9 +189,7 @@ echo "== AdMob + bridge integration"
 #    compile twice as the same class — purge it first.
 find "$NATIVE_DIR/app/src" -path '*com/screwout/ads*' -type d \
     ! -path '*/src/main/java/com/screwout/ads*' -exec rm -rf {} + 2>/dev/null || true
-JAVA_DIR="$NATIVE_DIR/app/src/main/java/com/screwout/ads"
-mkdir -p "$JAVA_DIR"
-cp "$ROOT/native/android/admob/AdMobBridge.java" "$JAVA_DIR/"
+python3 "$ROOT/tools/sync_android_runtime.py" "$NATIVE_DIR"
 
 # 2. AdMob APPLICATION_ID meta-data inside <application>.
 if grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MAIN_MANIFEST"; then
@@ -244,11 +244,6 @@ fi
 if [[ -f "$NATIVE_DIR/CMakeLists.txt" ]] && ! grep -q "max-page-size=16384" "$NATIVE_DIR/CMakeLists.txt"; then
 	printf '\ntarget_link_options(${CC_LIB_NAME} PRIVATE "-Wl,-z,max-page-size=16384")\n' >> "$NATIVE_DIR/CMakeLists.txt"
 	echo "CMakeLists.txt: -Wl,-z,max-page-size=16384 added"
-fi
-if [[ -d "$ROOT/native/android/res" ]]; then
-	mkdir -p "$NATIVE_DIR/res"
-	cp -R "$ROOT/native/android/res/." "$NATIVE_DIR/res/"
-	echo "res: synced native/android/res -> $NATIVE_DIR/res"
 fi
 if ! grep -q "play-services-ads" "$APP_GRADLE"; then
 	sed -i.bak "s|^dependencies {|dependencies {\n    implementation 'com.google.android.gms:play-services-ads:24.4.0'|" \

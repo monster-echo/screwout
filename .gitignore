@@ -10,8 +10,8 @@ tools/autoplay_report.json
 tools/watch_autoplay_report.json
 tools/e2e_rewards_report.json
 art_src/
-store_assets/qa_playtest/
-store_assets/board_sheet.html
+# Store listing & promotional assets (keep local only, never commit)
+store_assets/
 site/.wrangler/
 export/
 dist/
