@@ -140,12 +140,16 @@ API_AVAILABLE(ios(13.0))
 
     UIImage *launchImg = [UIImage imageNamed:@"LaunchScreenBackground.png"];
     if (launchImg) {
-        UIImageView *overlay = [[UIImageView alloc] initWithFrame:bounds];
+        // Match the centered image box in LaunchScreen.storyboard.
+        CGRect logoFrame = CGRectInset(bounds, bounds.size.width * 0.16, bounds.size.height * 0.3435);
+        UIImageView *overlay = [[UIImageView alloc] initWithFrame:logoFrame];
         overlay.image = launchImg;
-        overlay.contentMode = UIViewContentModeScaleAspectFill;
+        overlay.contentMode = UIViewContentModeScaleAspectFit;
         overlay.clipsToBounds = YES;
         overlay.userInteractionEnabled = NO;
-        overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        overlay.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                                   UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin |
+                                   UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [_viewController.view addSubview:overlay];
         self.launchOverlay = overlay;
 

@@ -51,8 +51,8 @@
 	<string>ca-app-pub-2271052258925299~1755530130</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSUserTrackingUsageDescription</key>
-	<string>This identifier will be used to deliver personalized ads to you.</string>
+	<key>GADDelayAppMeasurementInit</key>
+	<true/>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

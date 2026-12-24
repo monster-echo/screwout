@@ -4,7 +4,7 @@
  *
  * Covers:
  *   - R1: Single-responsibility Privacy Policy vs Ad Privacy controls (MonetizationLogic, MonetizationManager, PopupsController, native bridges)
- *   - R2: Rewarded-ad, UMP/ATT, TestFlight QA testDeviceIdentifiers, bounded backoff, actionable feedback, telemetry, two-phase timeout
+ *   - R2: Rewarded-ad, UMP and age protection, TestFlight QA testDeviceIdentifiers, bounded backoff, actionable feedback, telemetry, two-phase timeout
  *   - R3: APP_VERSION parity with release/version.json & iOS/Android production hardening invariants
  *   - R4: Self-contained repo (zero external shared-dir references), zero IAP/interstitial/banner symbols, native bridge byte parity
  *
@@ -221,7 +221,7 @@ test('R1: MonetizationManager, PopupsController, and native bridges maintain pri
 });
 
 // ---------------------------------------------------------------------------
-// R2: Rewarded Ad, UMP/ATT, TestFlight QA Support & Telemetry
+// R2: Rewarded Ad, UMP and age protection, TestFlight QA Support & Telemetry
 // ---------------------------------------------------------------------------
 
 test('R2: AdMobConfig preserves production IDs, disables test mode, and supports runtime testDeviceIdentifiers', async () => {
@@ -380,9 +380,20 @@ test('R2: RewardedAdService two-phase timeout survives >20s once opened, blocks 
     }
 });
 
-test('R2: Native iOS & Android bridges implement ATT/UMP sequencing, show guards, bounded retry, and zero leaked device IDs', () => {
+test('R2: Native iOS & Android bridges implement age protection and UMP sequencing, show guards, bounded retry, and zero leaked device IDs', () => {
     const mm = readRepoFile('native/ios/admob/AdMobBridge.mm');
-    assert.ok(mm.includes('ATTrackingManager'), 'AdMobBridge.mm must enforce ATT check/request');
+    assert.doesNotMatch(mm, /requestTrackingAuthorization|ATTrackingManager/);
+    const init = mm.indexOf('[ins requestConsent]');
+    assert.ok(init > 0);
+    for (const flag of ['ageRestrictedTreatment = GADAgeRestrictedTreatmentChild',
+        'maxAdContentRating = GADMaxAdContentRatingGeneral',
+        'publisherPrivacyPersonalizationState = GADPublisherPrivacyPersonalizationStateDisabled',
+        'coarseLocationCollectionEnabled = NO']) {
+        assert.ok(mm.indexOf(flag) >= 0 && mm.indexOf(flag) < init, flag);
+    }
+    assert.match(mm, /params.tagForUnderAgeOfConsent = YES;/);
+    assert.ok(mm.indexOf('params.tagForUnderAgeOfConsent = YES;') < mm.indexOf('requestConsentInfoUpdateWithParameters:'));
+    assert.ok(mm.includes('if (!UMPConsentInformation.sharedInstance.canRequestAds) return;'));
     assert.ok(mm.includes('UMPConsentInformation') && mm.includes('UMPConsentForm'), 'AdMobBridge.mm must integrate Google UMP');
     assert.ok(mm.includes('isPresenting') && mm.includes('presentingAd'), 'AdMobBridge.mm must guard concurrent presentation & stale delegates');
     assert.match(mm, /(?:kMaxPreloadRetries|MAX_PRELOAD_RETRIES)\s*=\s*4\b/);
@@ -450,7 +461,8 @@ test('R3: iOS Info.plist & Android manifest/gradle/proguard/AppActivity satisfy 
     assert.ok(plist.includes('cstr6suwn9.skadnetwork'), 'Info.plist must include Google AdMob SKAdNetworkIdentifier');
     assert.ok((plist.match(/<key>SKAdNetworkIdentifier<\/key>/g) || []).length >= 2, 'Info.plist must include standard Google/AdMob SKAdNetworkItems beyond single placeholder');
     assert.ok(plist.includes('ca-app-pub-2271052258925299~1755530130'), 'Info.plist must preserve production GADApplicationIdentifier');
-    assert.ok(plist.includes('<key>NSUserTrackingUsageDescription</key>'), 'Info.plist must include NSUserTrackingUsageDescription');
+    assert.doesNotMatch(plist, /NSUserTrackingUsageDescription/);
+    assert.match(plist, /<key>GADDelayAppMeasurementInit<\/key>\s*<true\/>/);
     assert.ok(!plist.includes('AdMobTestDeviceIdentifiers'), 'Committed Info.plist must NOT contain AdMobTestDeviceIdentifiers');
 
     // AndroidManifest.xml

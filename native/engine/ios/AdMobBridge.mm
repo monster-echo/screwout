@@ -1,6 +1,5 @@
 #import "AdMobBridge.h"
 #import <UIKit/UIKit.h>
-#import <AppTrackingTransparency/AppTrackingTransparency.h>
 #import <GoogleMobileAds/GoogleMobileAds.h>
 #import <UserMessagingPlatform/UserMessagingPlatform.h>
 #include <atomic>
@@ -27,7 +26,6 @@ static NSInteger const kMaxPreloadRetries = 4;
 @property (nonatomic, strong, nullable) GADRewardedAd *presentingAd;
 @property (nonatomic, strong) NSMutableArray<NSString *> *configuredTestDeviceIds;
 @property (nonatomic, assign) BOOL observersRegistered;
-@property (nonatomic, strong, nullable) id<NSObject> didBecomeActiveObserver;
 @end
 
 @implementation AdMobBridge
@@ -244,14 +242,20 @@ static NSInteger const kMaxPreloadRetries = 4;
 #endif
 
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Treat every request conservatively. This game has no age gate.
+        GADRequestConfiguration *config = GADMobileAds.sharedInstance.requestConfiguration;
+        config.ageRestrictedTreatment = GADAgeRestrictedTreatmentChild;
+        config.maxAdContentRating = GADMaxAdContentRatingGeneral;
+        config.publisherPrivacyPersonalizationState = GADPublisherPrivacyPersonalizationStateDisabled;
+        config.coarseLocationCollectionEnabled = NO;
         ins.rewardedUnitId = resolvedId;
         [ins registerLifecycleObservers];
         [ins applyMergedTestDeviceIdentifiers];
         if (!ins.initialized) {
             ins.initialized = YES;
-            [ins requestATTAndConsent];
+            [ins requestConsent];
         } else if (!UMPConsentInformation.sharedInstance.canRequestAds && !ins.consentInFlight) {
-            [ins requestATTAndConsent];
+            [ins requestConsent];
         }
     });
 }
@@ -283,7 +287,7 @@ static NSInteger const kMaxPreloadRetries = 4;
         if (strongSelf.initialized &&
             !UMPConsentInformation.sharedInstance.canRequestAds &&
             !strongSelf.consentInFlight) {
-            [strongSelf requestATTAndConsent];
+            [strongSelf requestConsent];
             return;
         }
         if (strongSelf.sdkStarted &&
@@ -296,75 +300,12 @@ static NSInteger const kMaxPreloadRetries = 4;
     }];
 }
 
-+ (NSString *)attStatusString:(ATTrackingManagerAuthorizationStatus)status API_AVAILABLE(ios(14)) {
-    switch (status) {
-        case ATTrackingManagerAuthorizationStatusAuthorized:
-            return @"authorized";
-        case ATTrackingManagerAuthorizationStatusDenied:
-            return @"denied";
-        case ATTrackingManagerAuthorizationStatusRestricted:
-            return @"restricted";
-        case ATTrackingManagerAuthorizationStatusNotDetermined:
-        default:
-            return @"not_determined";
-    }
-}
-
-- (void)requestATTAndConsent {
+- (void)requestConsent {
     if (self.consentInFlight) return;
     self.consentInFlight = YES;
-
-    if (@available(iOS 14, *)) {
-        ATTrackingManagerAuthorizationStatus currentStatus = ATTrackingManager.trackingAuthorizationStatus;
-        if (currentStatus != ATTrackingManagerAuthorizationStatusNotDetermined) {
-            [AdMobBridge notifyJs:@"att_status"
-                       detailDict:@{ @"status": [AdMobBridge attStatusString:currentStatus] }];
-            [self runUMPFlow];
-            return;
-        }
-
-        __weak __typeof__(self) weakSelf = self;
-        void (^scheduleATTRequest)(void) = ^{
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus status) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        AdMobBridge *strongSelf = weakSelf;
-                        if (!strongSelf) return;
-                        [AdMobBridge notifyJs:@"att_status"
-                                   detailDict:@{ @"status": [AdMobBridge attStatusString:status] }];
-                        [strongSelf runUMPFlow];
-                    });
-                }];
-            });
-        };
-
-        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
-            scheduleATTRequest();
-        } else if (!self.didBecomeActiveObserver) {
-            self.didBecomeActiveObserver = [NSNotificationCenter.defaultCenter
-                addObserverForName:UIApplicationDidBecomeActiveNotification
-                            object:nil
-                             queue:NSOperationQueue.mainQueue
-                        usingBlock:^(NSNotification * _Nonnull note) {
-                (void)note;
-                AdMobBridge *strongSelf = weakSelf;
-                if (!strongSelf) return;
-                if (strongSelf.didBecomeActiveObserver) {
-                    [NSNotificationCenter.defaultCenter removeObserver:strongSelf.didBecomeActiveObserver];
-                    strongSelf.didBecomeActiveObserver = nil;
-                }
-                scheduleATTRequest();
-            }];
-        }
-    } else {
-        [AdMobBridge notifyJs:@"att_status" detailDict:@{ @"status": @"unavailable" }];
-        [self runUMPFlow];
-    }
-}
-
-- (void)runUMPFlow {
+    // UMP's age flag is independent of Google Mobile Ads request configuration.
     UMPRequestParameters *params = [[UMPRequestParameters alloc] init];
-    params.tagForUnderAgeOfConsent = NO;
+    params.tagForUnderAgeOfConsent = YES;
 
     __weak __typeof__(self) weakSelf = self;
     [UMPConsentInformation.sharedInstance
@@ -536,7 +477,7 @@ static NSInteger const kMaxPreloadRetries = 4;
 
         if (!UMPConsentInformation.sharedInstance.canRequestAds) {
             if (ins.initialized && !ins.consentInFlight) {
-                [ins requestATTAndConsent];
+                [ins requestConsent];
             }
             [self notifyJs:@"rewarded_failed"
                 detailDict:@{

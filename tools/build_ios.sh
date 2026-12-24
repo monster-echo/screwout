@@ -11,7 +11,7 @@
 # appended to the native/engine/ios template CMakeLists (its source list is
 # explicit, no glob), rebuilt once so the new source lands in the project,
 # and GoogleMobileAds comes in through CocoaPods. The archived Info.plist
-# already inherits GADApplicationIdentifier / ATT strings from
+# already inherits GADApplicationIdentifier and measurement settings from
 # native/engine/ios/Info.plist; we re-assert them anyway, plus the portrait
 # lock and encryption flag. -exportArchive re-signs with the distribution
 # identity, then tools/ios/PrivacyInfo.xcprivacy + single-size App Store
@@ -274,7 +274,6 @@ PY
 if [[ -f "$TEMPLATE_IOS/Info.plist" ]]; then
 	echo "== patch template Info.plist (AdMob, portrait)"
 	plist_set "$TEMPLATE_IOS/Info.plist" GADApplicationIdentifier "$ADMOB_APP_ID"
-	plist_set "$TEMPLATE_IOS/Info.plist" NSUserTrackingUsageDescription "This identifier will be used to deliver personalized ads to you."
 	apply_portrait_fullscreen "$TEMPLATE_IOS/Info.plist"
 	/usr/libexec/PlistBuddy -c "Delete :AdMobTestDeviceIdentifiers" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
 	/usr/libexec/PlistBuddy -c "Delete :UIRequiredDeviceCapabilities:accelerometer" "$TEMPLATE_IOS/Info.plist" 2>/dev/null || true
@@ -309,8 +308,8 @@ if [[ ! -f "$PROJ_DIR/Podfile" ]]; then
 platform :ios, '$IOS_DEPLOYMENT_TARGET'
 target '$SCHEME' do
   use_frameworks! :linkage => :static
-  pod 'Google-Mobile-Ads-SDK'
-  pod 'GoogleUserMessagingPlatform'
+  pod 'Google-Mobile-Ads-SDK', '13.13.0'
+  pod 'GoogleUserMessagingPlatform', '3.1.0'
 end
 
 # Xcode 26 sandboxed script phases reject CocoaPods' resource-bundle copy
@@ -405,9 +404,10 @@ pb_set CFBundleDisplayName "$DISPLAY_NAME"
 pb_set CFBundleShortVersionString "$VERSION"
 pb_set CFBundleVersion "$BUILD"
 pb_set GADApplicationIdentifier "$ADMOB_APP_ID"
-# ATT purpose string: required whenever ATTrackingManager is invoked; missing
-# it terminates the app at launch (TCC).
-pb_set NSUserTrackingUsageDescription "This identifier will be used to deliver personalized ads to you."
+# Enforce the same privacy defaults after Cocos generates the target plist.
+/usr/libexec/PlistBuddy -c "Delete :NSUserTrackingUsageDescription" "$INFO_PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Delete :GADDelayAppMeasurementInit" "$INFO_PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :GADDelayAppMeasurementInit bool true" "$INFO_PLIST"
 apply_portrait_fullscreen "$INFO_PLIST"
 inject_test_device_ids "$INFO_PLIST"
 echo "Info.plist: $INFO_PLIST"
