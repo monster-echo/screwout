@@ -26,12 +26,13 @@ export class HapticsKit {
     }
 
     public static init(opts: HapticsOptions = {}): void {
+        // DataManager can call setEnabled before the game supplies its native bridge.
+        if (opts.iosBridgeClass) HapticsKit._iosClass = opts.iosBridgeClass;
+        if (opts.androidBridgeClass) HapticsKit._androidClass = opts.androidBridgeClass;
         if (HapticsKit._initialized) return;
         HapticsKit._initialized = true;
 
         HapticsKit._prefix = opts.storagePrefix || 'northend_haptics';
-        if (opts.iosBridgeClass) HapticsKit._iosClass = opts.iosBridgeClass;
-        if (opts.androidBridgeClass) HapticsKit._androidClass = opts.androidBridgeClass;
 
         const saved = sys.localStorage.getItem(`${HapticsKit._prefix}_enabled`);
         HapticsKit._enabled = saved !== '0';
