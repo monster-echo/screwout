@@ -224,15 +224,15 @@ test('R1: MonetizationManager, PopupsController, and native bridges maintain pri
 // R2: Rewarded Ad, UMP and age protection, TestFlight QA Support & Telemetry
 // ---------------------------------------------------------------------------
 
-test('R2: AdMobConfig preserves production IDs, disables test mode, and supports runtime testDeviceIdentifiers', async () => {
+test('R2: AdMobConfig uses production placeholders, disables test mode, and supports runtime testDeviceIdentifiers', async () => {
     const { ADMOB_CONFIG, getConfiguredTestDeviceIdentifiers } = await import('../assets/scripts/core/AdMobConfig.ts');
 
     assert.equal(ADMOB_CONFIG.USE_TEST_ADS_ANDROID, false);
     assert.equal(ADMOB_CONFIG.USE_TEST_ADS_IOS, false);
-    assert.equal(ADMOB_CONFIG.PROD_ANDROID.appId, 'ca-app-pub-2271052258925299~9087225241');
-    assert.equal(ADMOB_CONFIG.PROD_ANDROID.rewarded, 'ca-app-pub-2271052258925299/4683790855');
-    assert.equal(ADMOB_CONFIG.PROD_IOS.appId, 'ca-app-pub-2271052258925299~1755530130');
-    assert.equal(ADMOB_CONFIG.PROD_IOS.rewarded, 'ca-app-pub-2271052258925299/1563958447');
+    assert.equal(ADMOB_CONFIG.PROD_ANDROID.appId, '__NE_ANDROID_APP__');
+    assert.equal(ADMOB_CONFIG.PROD_ANDROID.rewarded, '__NE_ANDROID_REWARD__');
+    assert.equal(ADMOB_CONFIG.PROD_IOS.appId, '__NE_IOS_APP__');
+    assert.equal(ADMOB_CONFIG.PROD_IOS.rewarded, '__NE_IOS_REWARD__');
 
     assert.ok(Array.isArray(ADMOB_CONFIG.TEST_DEVICE_IDENTIFIERS), 'TEST_DEVICE_IDENTIFIERS must exist as an array');
     assert.equal(ADMOB_CONFIG.TEST_DEVICE_IDENTIFIERS.length, 0, 'Committed TEST_DEVICE_IDENTIFIERS must be empty');
@@ -460,7 +460,7 @@ test('R3: iOS Info.plist & Android manifest/gradle/proguard/AppActivity satisfy 
     assert.ok(plist.includes('<key>SKAdNetworkItems</key>'), 'Info.plist must include SKAdNetworkItems');
     assert.ok(plist.includes('cstr6suwn9.skadnetwork'), 'Info.plist must include Google AdMob SKAdNetworkIdentifier');
     assert.ok((plist.match(/<key>SKAdNetworkIdentifier<\/key>/g) || []).length >= 2, 'Info.plist must include standard Google/AdMob SKAdNetworkItems beyond single placeholder');
-    assert.ok(plist.includes('ca-app-pub-2271052258925299~1755530130'), 'Info.plist must preserve production GADApplicationIdentifier');
+    assert.ok(plist.includes('__NE_IOS_APP__'), 'Info.plist must retain the injection placeholder for GADApplicationIdentifier');
     assert.doesNotMatch(plist, /NSUserTrackingUsageDescription/);
     assert.match(plist, /<key>GADDelayAppMeasurementInit<\/key>\s*<true\/>/);
     assert.ok(!plist.includes('AdMobTestDeviceIdentifiers'), 'Committed Info.plist must NOT contain AdMobTestDeviceIdentifiers');
