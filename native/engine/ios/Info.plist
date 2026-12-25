@@ -48,7 +48,7 @@
 	<key>CFBundleVersion</key>
 	<string>1.0</string>
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-2271052258925299~1755530130</string>
+	<string>__NE_IOS_APP__</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>GADDelayAppMeasurementInit</key>

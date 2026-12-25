@@ -1,3 +1,4 @@
+import { GameData } from './GameData';
 import {
     _decorator,
     BlockInputEvents,
@@ -45,6 +46,7 @@ export class GameApp extends Component {
     private _onResizeBound = () => this.handleViewportChange();
 
     protected async start(): Promise<void> {
+        GameData.start();
         if (typeof dynamicAtlasManager !== 'undefined' && dynamicAtlasManager) {
             dynamicAtlasManager.enabled = false;
         }

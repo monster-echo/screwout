@@ -37,7 +37,7 @@ KEY_PASS="${KEY_PASS:-${KEYSTORE_PASS:-}}"
 if [[ "$STAGE" == "debug" ]]; then
 	ADMOB_APP_ID="ca-app-pub-3940256099942544~3347511713"
 else
-	ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~9087225241}"
+	ADMOB_APP_ID="${ADMOB_APP_ID:-__NE_ANDROID_APP__}"
 fi
 
 eval "$(python3 "$ROOT/tools/set_versions.py" get)"
@@ -380,6 +380,7 @@ if ! grep -q 'com.android.vending.BILLING" tools:node="remove"' "$MAIN_MANIFEST"
 	echo "manifest: BILLING force-removed (tools:node=remove)"
 fi
 
+python3 "$ROOT/tools/telemetry/prepare.py" android "$PROJ_DIR" "$MAIN_MANIFEST"
 GRADLE="$PROJ_DIR/gradlew"
 if [[ ! -x "$GRADLE" ]]; then
 	GRADLE="gradle"

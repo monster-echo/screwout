@@ -1,0 +1,19 @@
+name: Source checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash -n tools/build_android.sh
+          bash -n tools/build_ios.sh
+          python3 tools/set_versions.py get
+          python3 -m py_compile tools/telemetry/prepare.py tools/restore_services.py tools/play_upload_release.py tools/verify_packages.py
+          ruby -c tools/telemetry/integrate.rb
+          ! git ls-files | grep -Ei '(^|/)(google-services.*json|GoogleService-Info.*plist|.*[.]local[.]json|.*[.](p8|jks|p12|keystore))$'

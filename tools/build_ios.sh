@@ -37,15 +37,15 @@ BUNDLE_ID="${BUNDLE_ID:-tech.zhongbei.screwout}"
 APP_NAME="${APP_NAME:-screwout}"
 DISPLAY_NAME="${DISPLAY_NAME:-Screw Out: Sweet Jam}"
 SIGNING_IDENTITY="${SIGNING_IDENTITY:-Apple Distribution: Zhenwei Ruan (2VA9TC6SG4)}"
-ASC_KEY_PATH="${ASC_KEY_PATH:-/Users/echo/workspace/keys/AuthKey_3A864HP66K.p8}"
-ASC_KEY_ID="${ASC_KEY_ID:-3A864HP66K}"
-ASC_ISSUER="${ASC_ISSUER:-3c721bed-bf99-4f67-891f-5ae3b78bc7ac}"
+ASC_KEY_PATH="${ASC_KEY_PATH:-}"
+ASC_KEY_ID="${ASC_KEY_ID:-}"
+ASC_ISSUER="${ASC_ISSUER:-}"
 # Debug builds always use Google's official test App ID. Release builds use
 # the production app ID unless an explicit override is supplied.
 if [[ "$STAGE" == "debug" ]]; then
 	ADMOB_APP_ID="ca-app-pub-3940256099942544~1458002511"
 else
-	ADMOB_APP_ID="${ADMOB_APP_ID:-ca-app-pub-2271052258925299~1755530130}"
+	ADMOB_APP_ID="${ADMOB_APP_ID:-__NE_IOS_APP__}"
 fi
 PRIVACY="$ROOT/tools/ios/PrivacyInfo.xcprivacy"
 DEFAULT_ICON="$ROOT/settings/app_icon_1024.png"
@@ -333,6 +333,11 @@ if [[ "$(pod --version 2>/dev/null | head -1 | cut -d. -f1)" -lt 1 \
 	hash -r
 fi
 echo "pod version: $(pod --version)"
+python3 "$ROOT/tools/telemetry/prepare.py" ios "$PROJ_DIR"
+if ! ruby -rxcodeproj -e '' 2>/dev/null; then
+    export GEM_PATH="$(brew --prefix cocoapods)/libexec:$(gem env gempath)"
+fi
+ruby "$ROOT/tools/telemetry/integrate.rb" "$PROJ_DIR"
 (cd "$PROJ_DIR" && pod install --repo-update)
 WORKSPACE="$(find -L "$PROJ_DIR" -maxdepth 1 -name '*.xcworkspace' -print -quit)"
 if [[ -z "$WORKSPACE" ]]; then

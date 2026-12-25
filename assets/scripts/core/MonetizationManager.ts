@@ -1,3 +1,4 @@
+import { GameData } from '../GameData';
 import { native, sys } from 'cc';
 import { HapticsKit, HapticStyle, RewardedAdService } from '../shared';
 import { DataManager } from './DataManager';
@@ -220,6 +221,7 @@ export class MonetizationManager {
     }
 
     public openPrivacyPolicy(): void {
+        if (GameData.manage(PRIVACY_POLICY_URL)) return;
         resolvePrivacyAction('privacy_policy', {
             isNative: sys.isNative,
             os: sys.os,
@@ -239,6 +241,7 @@ export class MonetizationManager {
     }
 
     public trackEvent(eventName: string, params: Record<string, string | number | boolean> = {}): void {
+        GameData.event(eventName, params);
         const payload = buildAnalyticsEvent(
             eventName,
             {

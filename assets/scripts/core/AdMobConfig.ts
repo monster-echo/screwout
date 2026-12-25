@@ -30,14 +30,14 @@ export const ADMOB_CONFIG = {
 
     // Production Android AdMob IDs (Google Play)
     PROD_ANDROID: {
-        appId: 'ca-app-pub-2271052258925299~9087225241',
-        rewarded: 'ca-app-pub-2271052258925299/4683790855',
+        appId: '__NE_ANDROID_APP__',
+        rewarded: '__NE_ANDROID_REWARD__',
     } as PlatformAdUnits,
 
     // Production iOS AdMob IDs (App Store)
     PROD_IOS: {
-        appId: 'ca-app-pub-2271052258925299~1755530130',
-        rewarded: 'ca-app-pub-2271052258925299/1563958447',
+        appId: '__NE_IOS_APP__',
+        rewarded: '__NE_IOS_REWARD__',
     } as PlatformAdUnits,
 };
 
